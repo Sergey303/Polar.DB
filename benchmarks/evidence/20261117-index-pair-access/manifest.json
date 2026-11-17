@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "status": "complete",
+  "mode": "smoke",
+  "historicalSources": {
+    "old": "39cefe13db8697cf5f8e15edaa4677ba52a2cdea",
+    "new": "09ec0703f476f25ec79baff338843df8a8e83b35"
+  },
+  "rows": [
+    10000
+  ],
+  "pairsPerSize": 2,
+  "probes": 3000,
+  "seed": 777,
+  "plannedRuns": 4,
+  "acceptedRuns": 4,
+  "host": {
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "cpuCount": 12,
+    "sdkList": [
+      "10.0.112 [/usr/lib/dotnet/sdk]"
+    ],
+    "runtimeList": [
+      "Microsoft.AspNetCore.App 10.0.12 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]",
+      "Microsoft.NETCore.App 10.0.12 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]"
+    ],
+    "sdkSelected": "10.0.112"
+  },
+  "sourceFilesSha256": {
+    "IndexEvolutionDirect.csproj": "0f505935bd66c4006c0e5dd8db5b62ecb18526d91f2ee97ff511429831ab752d",
+    "Program.cs": "47fadfaf9d8650a6611f986e9407761d67111d5a48cb23e93731f699f7807a72",
+    "IndexAdapter.cs": "31a52bd6a374db0502809507f8f75d5ddbf45190ec63d40a77b93b27ea2dfdbc",
+    "LegacyAdapter.cs": "2da7435d4f4af374a3d23ab3662a7db98e719dbf3e1059d35762df070747a454",
+    "ModernAdapter.cs": "7e0733560fcea23129f79a1884b768fef00f8443153a0b5876c9b4132f839c23"
+  },
+  "runnerSha256": "ae0c0c763eb74e4924a2d13bf4f7079f2506470be3e6b516b41029efcd667e12",
+  "supportSha256": "683f65a193383b15001ec9532f47d32215804b493d05b1c69a70a2ff6fd2e3d3",
+  "repoHead": "8b96f011d6318c6bd376ed0e9976179c075b1d7c",
+  "repoTrackedDirty": false,
+  "resultsSha256": "4678e374a9a67904a115392ebd6585b556620a9b556822d4d9e1b51da60485af"
+}
