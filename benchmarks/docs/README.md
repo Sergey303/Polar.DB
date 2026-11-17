@@ -30,6 +30,8 @@ python3 benchmarks/scripts/run-legacy2021-replay.py 10000 1000 777
 
 [Успешный запуск CI на всех трёх ОС (09.11.2026)](https://github.com/Sergey303/Polar.DB/actions/runs/42552314956) подтверждает указанные проверки. На всех трёх ОС предусмотрено [изолированное CI-задание](../../.github/workflows/research-reproducibility.yml): архивные проверки, тесты безопасных отказов и два небольших smoke-прогона. Его наличие **не является подтверждением успешного запуска на каждой ОС**, пока соответствующие задания не завершатся. Исторические абсолютные пути и настройки среды в старых протоколах сохранены только как свидетельство первоначальных измерений.
 
+**Exploratory microbenchmark (17 November 2026):** [isolating the historical index-pair access path](INDEX_PAIR_ACCESS_MICRO_20261117.md). This is a small follow-up with experimental modifications; it is not part of the publication tables or a fully isolated mechanistic attribution.
+
 **R4 follow-up completed (9 November 2026):** [20-pair report](INDEX_EVOLUTION_PAIRED20_RESULTS_20261109.md), [research archive](../evidence/20261109-index-evolution-paired20/README.md), [80 archived measurements](../evidence/20261109-index-evolution-paired20/results.csv), [fully independent arithmetic verification](../scripts/analyze-index-evolution-paired20.py).
 
 **R4 follow-up protocol (20 paired blocks per size):** [frozen experiment design](INDEX_EVOLUTION_PAIRED20_PROTOCOL_20261109.md), [predeclared balanced order](../scripts/index-evolution-paired20-schedule.json) and [new runner](../scripts/run-index-evolution-paired20.py). This is a separate experiment from the published three-pair historical series.
