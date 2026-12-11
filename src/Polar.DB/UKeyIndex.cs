@@ -41,6 +41,11 @@ namespace Polar.Universal
 
         internal bool HasBuiltSnapshot => hasBuiltSnapshot;
 
+        internal IEnumerable<KeyValuePair<IComparable, long>> DynamicOffsets => keyoff_dic;
+
+        internal bool TryGetSnapshotRow(IComparable key, out object value, out long offset) =>
+            TryGetIndexedValueAndOffsetByKey(key, out value, out offset);
+
         internal long[] GetStaleOffsetsSnapshot() =>
             stale_offsets_set == null || stale_offsets_set.Count == 0
                 ? Array.Empty<long>()

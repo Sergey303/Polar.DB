@@ -15,6 +15,10 @@ namespace Polar.Universal
         private readonly UKeyIndex primaryKeyIndex;
         private IPrimaryKeyAccessor? _primaryKeyAccessor;
         internal bool ElementChanged(IComparable key) => primaryKeyIndex.ElementChanged(key);
+        internal long LogicalTail => sequence.AppendOffset;
+        internal IEnumerable<KeyValuePair<IComparable, long>> DynamicOffsets => primaryKeyIndex.DynamicOffsets;
+        internal bool TryGetSnapshotRow(IComparable key, out object value, out long offset) =>
+            primaryKeyIndex.TryGetSnapshotRow(key, out value, out offset);
         public IUIndex[] uindexes { get; set; } = Array.Empty<IUIndex>();
         private readonly bool optimise;
         private readonly string? stateFileName;
@@ -186,9 +190,7 @@ namespace Polar.Universal
             {
                 if (state.AppendOffset != sequence.ElementOffset()) return false;
                 // A complete checkpoint represents the same logical rows as the snapshot.
-                if (uindexes != null)
-                    foreach (var index in uindexes)
-                        if (index is UIndex ordered) ordered.MarkSnapshotRanksCurrent();
+                MarkOrderedSnapshots(state.Count, state.AppendOffset);
                 return true;
             }
 
@@ -197,6 +199,7 @@ namespace Polar.Universal
                 long replayCount = currentCount - state.Count;
                 if (replayCount < 0L) return false;
 
+                MarkOrderedSnapshots(state.Count, state.AppendOffset);
                 long replayed = 0L;
                 foreach (var pair in sequence.OffsetValuePairs(state.AppendOffset, replayCount))
                 {
@@ -219,6 +222,13 @@ namespace Polar.Universal
             {
                 return false;
             }
+        }
+
+        private void MarkOrderedSnapshots(long count, long tail)
+        {
+            if (uindexes != null)
+                foreach (var index in uindexes)
+                    if (index is UIndex ordered) ordered.MarkSnapshotRanksCurrent(count, tail);
         }
 
         private bool TryReadState(out PersistedState state)

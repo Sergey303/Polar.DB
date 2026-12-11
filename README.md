@@ -173,14 +173,30 @@ var same = sequence.GetOrderedPage(0, 100, 20);    // equivalent
 - Ordered paging counts current, applicable records. After a successful build
   or a complete, unchanged checkpoint refresh, all static index positions
   are logical ranks. A deep page reads only the requested offsets and rows.
-  Every append (including a non-applicable replacement) invalidates this fast
-  path. With a dynamic tail the implementation merges and skips visible rows;
-  it does not promise constant-time rank access in that case. Rebuilding
-  restores direct access.
+  Every append (including a non-applicable replacement) invalidates the cached
+  ranks. For a known snapshot with append-only changes, the next page lazily
+  builds an in-memory sparse rank correction from the primary-key dictionary:
+  locate the superseded static rows, locate insertion boundaries for current
+  dynamic rows, and store only nonempty static ranges and inserted offsets.
+  Later pages binary-search the cumulative range ends and read only the
+  requested rows; no prefix traversal or complete index rebuild is required.
+  The plan is invalidated by the next append, clear, refresh or build.
+  If the baseline is unknown or a correction refers to an existing physical
+  offset, the implementation falls back to the previous merge-and-skip path.
 - No file-format change or extra persistent paging index is needed. Index
   definitions and storage must remain consistent across reopen. Do not mutate
   data during enumeration or between pages if a consistent multi-page view
   is required. The library does not provide snapshot isolation here.
+
+For a static index of N rows, D distinct changed primary keys since its
+checkpoint, and a page of K rows, the sparse plan takes O(D) additional entries
+and typically O(D log N + D log D) preparation work, plus primary-key lookup,
+hash collisions and record decoding. Old snapshots may have unsorted physical
+offsets within equal-key groups; locating an exact removed row can require a
+linear scan of such a group. Once cached, a page takes O(log(D + 1) + K)
+range/offset operations, irrespective of page depth. Dynamic-row payloads are
+not retained by the correction plan. The unsorted logical sequence still
+uses its original prefix scan.
 
 ## Storage Model Constraints
 

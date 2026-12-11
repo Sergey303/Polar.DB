@@ -9,7 +9,7 @@ namespace Polar.Universal
         public long off;
     }
 
-    public class UIndex : IUIndex
+    public partial class UIndex : IUIndex
     {
         private readonly USequence sequence;
         private readonly Func<object, bool> applicable;
@@ -26,6 +26,9 @@ namespace Polar.Universal
         private bool dynsetSorted = true;
         private bool _snapshotRanksCurrent;
         private long _snapshotSourceCount;
+        private long _snapshotTail;
+        private bool _snapshotBaseKnown;
+        private RankCorrectionIndex? _rankCorrections;
 
         private int[]? hkeysArr;
         private Comparer<long>? compSpecLong;
@@ -63,6 +66,8 @@ namespace Polar.Universal
         public void Clear()
         {
             _snapshotRanksCurrent = false;
+            _snapshotBaseKnown = false;
+            _rankCorrections = null;
             hkeys?.Clear();
             hkeysArr = null;
             offsets.Clear();
@@ -80,6 +85,8 @@ namespace Polar.Universal
         public void Refresh()
         {
             _snapshotRanksCurrent = false;
+            _snapshotBaseKnown = false;
+            _rankCorrections = null;
             if (hashFunc != null)
             {
                 hkeys!.Refresh();
@@ -93,13 +100,15 @@ namespace Polar.Universal
         public void Build()
         {
             _snapshotRanksCurrent = false;
+            _snapshotBaseKnown = false;
+            _rankCorrections = null;
             if (hashFunc == null) BuildOffsets();
             else BuildHkeyOffsets();
 
             // Build scans the complete current sequence, so all dynamic rows are now
             // represented by the static snapshot and must not be emitted twice.
             ClearDynamic();
-            MarkSnapshotRanksCurrent();
+            MarkSnapshotRanksCurrent(sequence.Count(), sequence.LogicalTail);
         }
 
         private void BuildOffsets()
@@ -174,10 +183,13 @@ namespace Polar.Universal
             return EnumeratePage(start, count);
         }
 
-        internal void MarkSnapshotRanksCurrent()
+        internal void MarkSnapshotRanksCurrent(long sourceCount, long tail)
         {
-            _snapshotRanksCurrent = hashFunc == null && dynset.Count == 0;
-            _snapshotSourceCount = sequence.Count();
+            _snapshotBaseKnown = hashFunc == null && dynset.Count == 0;
+            _snapshotRanksCurrent = _snapshotBaseKnown && sourceCount == sequence.Count();
+            _snapshotSourceCount = sourceCount;
+            _snapshotTail = tail;
+            _rankCorrections = null;
         }
 
         private IEnumerable<object> EnumeratePage(long start, long count)
@@ -189,6 +201,18 @@ namespace Polar.Universal
                 foreach (long offset in offsets.GetPage(start, count))
                     yield return sequence.GetByOffset(offset);
                 yield break;
+            }
+
+            if (_snapshotBaseKnown)
+            {
+                _rankCorrections ??= BuildRankCorrections();
+                if (_rankCorrections != null)
+                {
+                    foreach (long offset in _rankCorrections.GetPage(start, count,
+                        rank => (long)offsets.GetByIndex(rank)))
+                        yield return sequence.GetByOffset(offset);
+                    yield break;
+                }
             }
 
             foreach (var item in PageRange.Take(EnumerateOrdered(), start, count))
@@ -327,6 +351,7 @@ namespace Polar.Universal
         {
             // Even a non-applicable new version can supersede an indexed row.
             _snapshotRanksCurrent = false;
+            _rankCorrections = null;
             if (!applicable(element)) return;
 
             var item = new HKeyObjOff { obj = element, off = offset };
