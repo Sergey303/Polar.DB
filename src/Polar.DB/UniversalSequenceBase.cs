@@ -335,6 +335,43 @@ namespace Polar.DB
             return GetElement(ElementOffset(index));
         }
 
+        /// <summary>
+        /// Returns up to count physical elements starting at the zero-based ordinal.
+        /// Fixed-size elements support direct access; variable-size elements require a prefix scan.
+        /// Do not mutate the sequence while enumerating.
+        /// </summary>
+        public IEnumerable<object> GetPage(long start, long count)
+        {
+            PageRange.Validate(start, count);
+            return EnumeratePhysicalPage(start, count).Select(pair => pair.Value);
+        }
+
+        internal IEnumerable<(long Offset, object Value)> EnumeratePhysicalPage(long start, long count)
+        {
+            long available = Count();
+            if (count == 0 || start >= available) yield break;
+            long remaining = Math.Min(count, available - start);
+            long offset = HeaderSize;
+            if (elem_size > 0)
+                offset = ElementOffset(start);
+            else
+            {
+                fs.Position = HeaderSize;
+                for (long i = 0; i < start; i++)
+                    ByteFlow.Skip(br, tp_elem);
+                offset = fs.Position;
+            }
+
+            while (remaining-- > 0)
+            {
+                long current = offset;
+                object value = GetElement(current);
+                // Save the next offset before yielding: other readers may move the stream.
+                offset = fs.Position;
+                yield return (current, value);
+            }
+        }
+
         public IEnumerable<object> ElementValues()
         {
             fs.Position = HeaderSize;

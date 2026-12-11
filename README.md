@@ -152,6 +152,36 @@ newly built snapshots are ordered by ascending physical offset; rebuild older
 snapshots if that tie order is required. Do not mutate the sequence or index while
 enumerating. Hash-based indexes do not provide global comparer order.
 
+## Paging
+
+All paging methods accept a zero-based `long start` and a non-negative
+`long count`. They return lazy enumerations of at most `count` rows.
+A start beyond the end or a zero count returns an empty enumeration;
+negative arguments throw. The range is truncated at the end.
+
+```csharp
+var physical = physicalSequence.GetPage(100, 20); // UniversalSequenceBase
+var current = sequence.GetPage(100, 20);          // USequence, physical order
+var ordered = byName.GetPage(100, 20);             // UIndex, comparer order
+var same = sequence.GetOrderedPage(0, 100, 20);    // equivalent
+```
+
+- Physical fixed-size paging seeks directly to the first record; variable-size
+  paging must skip the prefix because ordinal-to-offset mapping is not stored.
+- Logical paging counts only current, non-empty records; it scans the physical
+  sequence until the requested logical rank.
+- Ordered paging counts current, applicable records. After a successful build
+  or a complete, unchanged checkpoint refresh, all static index positions
+  are logical ranks. A deep page reads only the requested offsets and rows.
+  Every append (including a non-applicable replacement) invalidates this fast
+  path. With a dynamic tail the implementation merges and skips visible rows;
+  it does not promise constant-time rank access in that case. Rebuilding
+  restores direct access.
+- No file-format change or extra persistent paging index is needed. Index
+  definitions and storage must remain consistent across reopen. Do not mutate
+  data during enumeration or between pages if a consistent multi-page view
+  is required. The library does not provide snapshot isolation here.
+
 ## Storage Model Constraints
 
 - The logical end of valid data is the primary boundary, not incidental `Stream.Position` cursor movement.

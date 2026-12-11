@@ -183,7 +183,14 @@ namespace Polar.Universal
 
             long currentCount = sequence.Count();
             if (state.Count == currentCount)
-                return state.AppendOffset == sequence.ElementOffset();
+            {
+                if (state.AppendOffset != sequence.ElementOffset()) return false;
+                // A complete checkpoint represents the same logical rows as the snapshot.
+                if (uindexes != null)
+                    foreach (var index in uindexes)
+                        if (index is UIndex ordered) ordered.MarkSnapshotRanksCurrent();
+                return true;
+            }
 
             try
             {
@@ -380,6 +387,24 @@ namespace Polar.Universal
             return primaryKeyIndex.IsOriginal(GetPrimaryKey(element), off) && !isEmpty(element);
         }
 
+        /// <summary>
+        /// Returns up to count current rows in physical order, skipping start current rows.
+        /// Superseded and deleted rows do not occupy logical positions.
+        /// Do not mutate the sequence during enumeration.
+        /// </summary>
+        public IEnumerable<object> GetPage(long start, long count)
+        {
+            PageRange.Validate(start, count);
+            return PageRange.Take(EnumerateCurrentRows(), start, count);
+        }
+
+        private IEnumerable<object> EnumerateCurrentRows()
+        {
+            foreach (var pair in sequence.EnumeratePhysicalPage(0, sequence.Count()))
+                if (IsOriginalAndNotEmpty(pair.Value, pair.Offset))
+                    yield return pair.Value;
+        }
+
         public IEnumerable<object> ElementValues()
         {
             foreach (var pair in sequence.OffsetValuePairs())
@@ -476,14 +501,23 @@ namespace Polar.Universal
         /// Enumerates current rows ordered by the specified non-hashed UIndex.
         /// Do not mutate the sequence or index during enumeration.
         /// </summary>
-        public IEnumerable<object> GetAllOrdered(int nom)
+        public IEnumerable<object> GetAllOrdered(int nom) => GetOrderedIndex(nom).GetAllOrdered();
+
+        /// <summary>
+        /// Returns a page of current rows in the specified non-hashed index order.
+        /// The zero-based start counts only visible applicable rows.
+        /// </summary>
+        public IEnumerable<object> GetOrderedPage(int nom, long start, long count) =>
+            GetOrderedIndex(nom).GetPage(start, count);
+
+        private UIndex GetOrderedIndex(int nom)
         {
             if (nom < 0 || nom >= uindexes.Length)
                 throw new ArgumentOutOfRangeException(nameof(nom));
             if (uindexes[nom] is not UIndex index)
                 throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
 
-            return index.GetAllOrdered();
+            return index;
         }
 
         public IEnumerable<object> GetAllBySample(int nom, object osample)

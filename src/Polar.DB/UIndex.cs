@@ -24,6 +24,8 @@ namespace Polar.Universal
         private readonly List<HKeyObjOff> dynset = new();
         private readonly Comparer<HKeyObjOff> complexComp;
         private bool dynsetSorted = true;
+        private bool _snapshotRanksCurrent;
+        private long _snapshotSourceCount;
 
         private int[]? hkeysArr;
         private Comparer<long>? compSpecLong;
@@ -60,6 +62,7 @@ namespace Polar.Universal
 
         public void Clear()
         {
+            _snapshotRanksCurrent = false;
             hkeys?.Clear();
             hkeysArr = null;
             offsets.Clear();
@@ -76,6 +79,7 @@ namespace Polar.Universal
 
         public void Refresh()
         {
+            _snapshotRanksCurrent = false;
             if (hashFunc != null)
             {
                 hkeys!.Refresh();
@@ -88,12 +92,14 @@ namespace Polar.Universal
 
         public void Build()
         {
+            _snapshotRanksCurrent = false;
             if (hashFunc == null) BuildOffsets();
             else BuildHkeyOffsets();
 
             // Build scans the complete current sequence, so all dynamic rows are now
             // represented by the static snapshot and must not be emitted twice.
             ClearDynamic();
+            MarkSnapshotRanksCurrent();
         }
 
         private void BuildOffsets()
@@ -152,6 +158,41 @@ namespace Polar.Universal
                 throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
 
             return EnumerateOrdered().Select(item => item.obj);
+        }
+
+        /// <summary>
+        /// Returns up to count current rows, starting at the zero-based logical rank.
+        /// A current static snapshot supports direct access; otherwise merges and skips
+        /// visible rows. Do not mutate the sequence or index during enumeration.
+        /// </summary>
+        public IEnumerable<object> GetPage(long start, long count)
+        {
+            PageRange.Validate(start, count);
+            if (hashFunc != null)
+                throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
+
+            return EnumeratePage(start, count);
+        }
+
+        internal void MarkSnapshotRanksCurrent()
+        {
+            _snapshotRanksCurrent = hashFunc == null && dynset.Count == 0;
+            _snapshotSourceCount = sequence.Count();
+        }
+
+        private IEnumerable<object> EnumeratePage(long start, long count)
+        {
+            if (count == 0) yield break;
+            if (_snapshotRanksCurrent && _snapshotSourceCount == sequence.Count())
+            {
+                // Every snapshot entry is visible; its physical index is its logical rank.
+                foreach (long offset in offsets.GetPage(start, count))
+                    yield return sequence.GetByOffset(offset);
+                yield break;
+            }
+
+            foreach (var item in PageRange.Take(EnumerateOrdered(), start, count))
+                yield return item.obj;
         }
 
         internal IEnumerable<ObjOff> EnumerateOrdered()
@@ -284,6 +325,8 @@ namespace Polar.Universal
 
         public void OnAppendElement(object element, long offset)
         {
+            // Even a non-applicable new version can supersede an indexed row.
+            _snapshotRanksCurrent = false;
             if (!applicable(element)) return;
 
             var item = new HKeyObjOff { obj = element, off = offset };
