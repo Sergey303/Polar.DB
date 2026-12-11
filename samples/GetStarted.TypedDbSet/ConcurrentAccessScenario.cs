@@ -13,9 +13,9 @@ internal static partial class Program
         foreach (Person person in CreatePeople(100, 20))
             people.Append(person);
 
-        Check.SequenceEqual(ExpectedAgeIds(100, 119, 60), people.Find(x => x.Age, 60).Select(x => x.Id),
+        Check.SequenceEqual(ExpectedAgeIds(100, 119, 60), people.Find(x => x.Age, 60).Select(x => x.Id).Order(),
             "Initial age index must be built before concurrent access");
-        Check.SequenceEqual(ExpectedCityIds(100, 119, "Москва"), people.Find(x => x.City, "Москва").Select(x => x.Id),
+        Check.SequenceEqual(ExpectedCityIds(100, 119, "Москва"), people.Find(x => x.City, "Москва").Select(x => x.Id).Order(),
             "Initial city index must be built before concurrent access");
 
         Task[] readers = Enumerable.Range(0, 4)

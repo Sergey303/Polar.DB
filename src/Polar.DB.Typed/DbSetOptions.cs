@@ -5,6 +5,8 @@ namespace Polar.DB.Typed;
 
 public sealed class DbSetOptions<T>
 {
+    internal Dictionary<string, IndexField[]> QueryIndexes { get; } = new(StringComparer.Ordinal);
+
     private readonly HashSet<string> _externalKeyNames = new(StringComparer.Ordinal);
 
     internal string? StorageNameValue { get; private set; }
@@ -33,6 +35,20 @@ public sealed class DbSetOptions<T>
     {
         if (field == null) throw new ArgumentNullException(nameof(field));
         _externalKeyNames.Add(ExpressionField.Name(field));
+        return this;
+    }
+    public DbSetOptions<T> UseIndex<TKey>(string name, Expression<Func<T, TKey>> field)
+        where TKey : IComparable<TKey> =>
+        UseCompoundIndex(name, i => i.By(field));
+
+    public DbSetOptions<T> UseCompoundIndex(string name, Action<IndexDefinition<T>> configure)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Index name is required.");
+        ArgumentNullException.ThrowIfNull(configure);
+        var definition = new IndexDefinition<T>();
+        configure(definition);
+        if (definition.Fields.Count == 0) throw new ArgumentException("Index needs at least one field.");
+        QueryIndexes.Add(name, definition.Fields.ToArray());
         return this;
     }
 }

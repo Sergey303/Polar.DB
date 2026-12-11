@@ -70,6 +70,12 @@ Important compatibility rule:
 - For persistence changes, include reopen/recovery-oriented tests when practical.
 - Do not remove tests unless the behavior they validate is intentionally removed.
 
+## Index composition
+
+- [Workload catalog and research plan](docs/INDEX_WORKLOAD_CATALOG.md)
+- [Typed index composition API](docs/INDEX_COMPOSITION_API_DESIGN.md)
+- [Gallery integration example](docs/INDEX_GALLERY_EXAMPLE.md)
+
 ## Benchmarks and generated artifacts
 
 - Do not commit benchmark run artifacts, temporary databases, generated reports, or local machine outputs unless explicitly requested.

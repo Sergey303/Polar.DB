@@ -1,0 +1,53 @@
+using System.Linq.Expressions;
+using Polar.DB.Typed.Runtime;
+
+namespace Polar.DB.Typed;
+
+/// <summary>A named index in one typed table. Key arguments match its leading fields.</summary>
+public sealed class TableIndex<T>
+{
+    private readonly DbSet<T> _table;
+    private readonly string _name;
+    internal TableIndex(DbSet<T> table, string name) { _table = table; _name = name; }
+    public IndexSelection<T> All() => _table.Query().OrderByIndex(_name);
+    public IndexSelection<T> Equal(params IComparable[] prefix) => All().EqualPrefix(_name, prefix);
+    public IndexSelection<T> In<TKey>(IEnumerable<TKey> values) where TKey : IComparable
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var captured = values.ToArray();
+        return All().Add(() =>
+        {
+            var index = _table.QueryIndexByName(_name);
+            var offsets = new HashSet<long>();
+            foreach (var value in captured)
+                offsets.UnionWith(index.Equal(new IComparable[] { value }).Offsets());
+            return new OffsetSelection(offsets.ToArray());
+        });
+    }
+    public IndexSelection<T> Between(IComparable low, IComparable high, bool includeLow = true, bool includeHigh = true) =>
+        All().Add(() => _table.QueryIndexByName(_name).Between(low, high, includeLow, includeHigh));
+    public IndexSelection<T> GreaterThan(IComparable value) =>
+        All().Add(() => _table.QueryIndexByName(_name).GreaterThan(value));
+    public IndexSelection<T> StartsWith(string prefix) =>
+        All().Add(() => _table.QueryIndexByName(_name).StartsWith(prefix));
+    public IReadOnlyList<T> GetPage(long offset, int limit) => All().Page(offset, limit);
+}
+
+/// <summary>All conditions within an OR group are alternatives.</summary>
+public sealed class IndexOrGroup<T>
+{
+    private readonly DbSet<T> _table;
+    internal IndexSelection<T>? Selection { get; private set; }
+    internal IndexOrGroup(DbSet<T> table) => _table = table;
+    private IndexOrGroup<T> Add(IndexSelection<T> condition)
+    {
+        Selection = Selection == null ? condition : Selection.Union(condition);
+        return this;
+    }
+    public IndexOrGroup<T> Equal<TKey>(Expression<Func<T, TKey>> field, TKey value)
+        where TKey : IComparable<TKey>, IComparable => Add(_table.Query().Equal(field, value));
+    public IndexOrGroup<T> In<TKey>(Expression<Func<T, TKey>> field, IEnumerable<TKey> values)
+        where TKey : IComparable<TKey>, IComparable => Add(_table.Query().In(field, values));
+    public IndexOrGroup<T> Between<TKey>(Expression<Func<T, TKey>> field, TKey low, TKey high)
+        where TKey : IComparable<TKey>, IComparable => Add(_table.Query().Between(field, low, high));
+}

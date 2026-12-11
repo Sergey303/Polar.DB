@@ -8,7 +8,7 @@ using Polar.Universal;
 
 namespace Polar.DB.Typed;
 
-public sealed class DbSet<T> : IDbSet<T>
+public sealed partial class DbSet<T> : IDbSet<T>
 {
     private readonly Scheme<T> _scheme;
     private readonly string _tablePath;
@@ -35,6 +35,7 @@ public sealed class DbSet<T> : IDbSet<T>
         configure(options);
 
         _scheme = SchemeBuilder.Build(options);
+        ConfigureQueryIndexes(options);
         _tablePath = Path.Combine(rootPath, _scheme.StorageName);
         _scheme.SaveOrValidate(_tablePath);
         _owner = new ActiveSequenceOwner(OpenSequence(_tablePath));
@@ -189,6 +190,10 @@ public sealed class DbSet<T> : IDbSet<T>
             foreach (PendingRecord item in records)
                 _externalKeyIndexes.ValidateAddToBuiltIndexes(item.Record);
 
+            foreach (PendingRecord item in records)
+                ValidateQueryKeys(item.Record);
+
+            QueryRevision++;
             bool activeSequenceChanged = false;
             try
             {
@@ -236,7 +241,7 @@ public sealed class DbSet<T> : IDbSet<T>
 
     private void UpdateActiveExternalKeyIndexes()
     {
-        _owner.Active.uindexes = _externalKeyIndexes.StorageIndexes.ToArray();
+        _owner.Active.uindexes = _externalKeyIndexes.StorageIndexes.Concat(_queryIndexes.Values).ToArray();
     }
 
     private void BuildPrimaryKeyMap()

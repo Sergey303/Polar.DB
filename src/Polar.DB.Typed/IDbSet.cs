@@ -19,6 +19,10 @@ public interface IDbSet<T> : IDisposable
 
     bool ContainsKey(IComparable key);
 
+    // Default methods preserve compatibility with other IDbSet implementations.
+    IndexSelection<T> Query() => throw new NotSupportedException("This table does not support query indexes.");
+    TableIndex<T> Index(string name) => throw new NotSupportedException("This table does not support query indexes.");
+
     IReadOnlyList<T> All();
 
     IReadOnlyList<T> Find<TKey>(

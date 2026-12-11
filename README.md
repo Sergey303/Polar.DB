@@ -198,6 +198,16 @@ range/offset operations, irrespective of page depth. Dynamic-row payloads are
 not retained by the correction plan. The unsorted logical sequence still
 uses its original prefix scan.
 
+## Typed index composition and research
+
+- [Factograph-first query workload catalog](docs/INDEX_WORKLOAD_CATALOG.md)
+- [Typed index composition API and design](docs/INDEX_COMPOSITION_API_DESIGN.md)
+- [Indexed photo gallery example](docs/INDEX_GALLERY_EXAMPLE.md)
+
+Named query indexes support composition, compound prefixes, ordering and paging.
+The initial implementation uses derived in-memory indexes rebuilt on reopen.
+The workload catalog preserves future research separately.
+
 ## Storage Model Constraints
 
 - The logical end of valid data is the primary boundary, not incidental `Stream.Position` cursor movement.

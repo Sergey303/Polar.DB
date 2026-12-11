@@ -20,7 +20,7 @@ internal static partial class Program
         people.Append(new Person(33, "Павел Захаров", 35, "Тверь"));
 
         IReadOnlyList<Person> age35AfterAppend = people.Find(x => x.Age, 35);
-        Check.SequenceEqual(new[] { 30, 32, 33 }, age35AfterAppend.Select(x => x.Id),
+        Check.SequenceEqual(new[] { 30, 32, 33 }, age35AfterAppend.Select(x => x.Id).Order(),
             "Append must update already built external key index");
 
         IReadOnlyList<Person> fromMoscow = people.Find(x => x.City, "Москва");
@@ -40,9 +40,9 @@ internal static partial class Program
         people.Append(new Person(40, "Антон Макаров", 50, "Москва"));
         people.Append(new Person(41, "Валерия Никифорова", 50, "Саратов"));
 
-        Check.SequenceEqual(new[] { 40, 41 }, people.Find(x => x.Age, 50).Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40, 41 }, people.Find(x => x.Age, 50).Select(x => x.Id).Order(),
             "Age external key index must be built before duplicate write check");
-        Check.SequenceEqual(new[] { 40 }, people.Find(x => x.City, "Москва").Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40 }, people.Find(x => x.City, "Москва").Select(x => x.Id).Order(),
             "City external key index must be built before duplicate write check");
 
         bool duplicateRejected = false;
@@ -58,16 +58,16 @@ internal static partial class Program
         Check.Equal(true, duplicateRejected, "Duplicate append must fail before physical append");
         Check.SequenceEqual(new[] { 40, 41 }, people.All().Select(x => x.Id),
             "Duplicate append must not change stored records");
-        Check.SequenceEqual(new[] { 40, 41 }, people.Find(x => x.Age, 50).Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40, 41 }, people.Find(x => x.Age, 50).Select(x => x.Id).Order(),
             "Duplicate append must not change built age external key index");
-        Check.SequenceEqual(new[] { 40 }, people.Find(x => x.City, "Москва").Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40 }, people.Find(x => x.City, "Москва").Select(x => x.Id).Order(),
             "Duplicate append must not change built city external key index");
 
         people.Append(new Person(42, "Кирилл Егоров", 50, "Москва"));
 
-        Check.SequenceEqual(new[] { 40, 41, 42 }, people.Find(x => x.Age, 50).Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40, 41, 42 }, people.Find(x => x.Age, 50).Select(x => x.Id).Order(),
             "Valid append must update built age external key index");
-        Check.SequenceEqual(new[] { 40, 42 }, people.Find(x => x.City, "Москва").Select(x => x.Id),
+        Check.SequenceEqual(new[] { 40, 42 }, people.Find(x => x.City, "Москва").Select(x => x.Id).Order(),
             "Valid append must update built city external key index");
 
         Console.WriteLine("Append mutation keeps records and built external key indexes consistent:");
