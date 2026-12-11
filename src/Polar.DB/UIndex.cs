@@ -102,7 +102,8 @@ namespace Polar.Universal
             {
                 object v1 = sequence.GetByOffset(off1);
                 object v2 = sequence.GetByOffset(off2);
-                return comp.Compare(v1, v2);
+                int comparison = comp.Compare(v1, v2);
+                return comparison != 0 ? comparison : off1.CompareTo(off2);
             });
 
             var offsetsList = new List<long>();
@@ -138,6 +139,68 @@ namespace Polar.Universal
 
             hkeys!.ReplaceWithFixedInt32Array(hkeysArr);
             offsets.ReplaceWithFixedInt64Array(offsetsArray);
+        }
+
+        /// <summary>
+        /// Lazily enumerates current applicable rows in comparer order.
+        /// Only supported without hashing. Do not mutate the sequence or index during enumeration.
+        /// Rebuild older snapshots to establish offset order within equal keys.
+        /// </summary>
+        public IEnumerable<object> GetAllOrdered()
+        {
+            if (hashFunc != null)
+                throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
+
+            return EnumerateOrdered().Select(item => item.obj);
+        }
+
+        internal IEnumerable<ObjOff> EnumerateOrdered()
+        {
+            if (hashFunc != null)
+                throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
+
+            EnsureDynamicSorted();
+            using var persisted = EnumerateCurrentSnapshot().GetEnumerator();
+            using var appended = EnumerateCurrentDynamic().GetEnumerator();
+            bool hasPersisted = persisted.MoveNext();
+            bool hasAppended = appended.MoveNext();
+
+            while (hasPersisted || hasAppended)
+            {
+                // Appended offsets follow persisted offsets. For equal keys, keep
+                // the persisted order (including snapshots written by older versions).
+                if (hasPersisted && (!hasAppended ||
+                    comp.Compare(persisted.Current.obj, appended.Current.obj) <= 0))
+                {
+                    yield return persisted.Current;
+                    hasPersisted = persisted.MoveNext();
+                }
+                else
+                {
+                    yield return appended.Current;
+                    hasAppended = appended.MoveNext();
+                }
+            }
+        }
+
+        private IEnumerable<ObjOff> EnumerateCurrentSnapshot()
+        {
+            // Positional access avoids retaining a shared index-stream cursor across yields.
+            long count = offsets.Count();
+            for (long i = 0; i < count; i++)
+            {
+                long offset = (long)offsets.GetByIndex(i);
+                object value = sequence.GetByOffset(offset);
+                if (sequence.IsOriginalAndNotEmpty(value, offset))
+                    yield return new ObjOff(value, offset);
+            }
+        }
+
+        private IEnumerable<ObjOff> EnumerateCurrentDynamic()
+        {
+            foreach (var item in dynset)
+                if (sequence.IsOriginalAndNotEmpty(item.obj, item.off))
+                    yield return new ObjOff(item.obj, item.off);
         }
 
         internal IEnumerable<ObjOff> GetAllBySample(object sample)
@@ -233,7 +296,16 @@ namespace Polar.Universal
         private void EnsureDynamicSorted()
         {
             if (dynsetSorted) return;
-            dynset.Sort(complexComp);
+            if (hashFunc == null)
+            {
+                // Search comparisons deliberately ignore the offset tie-breaker.
+                dynset.Sort((left, right) =>
+                {
+                    int comparison = complexComp.Compare(left, right);
+                    return comparison != 0 ? comparison : left.off.CompareTo(right.off);
+                });
+            }
+            else dynset.Sort(complexComp);
             dynsetSorted = true;
         }
 

@@ -472,6 +472,20 @@ namespace Polar.Universal
             throw new Exception("93394");
         }
 
+        /// <summary>
+        /// Enumerates current rows ordered by the specified non-hashed UIndex.
+        /// Do not mutate the sequence or index during enumeration.
+        /// </summary>
+        public IEnumerable<object> GetAllOrdered(int nom)
+        {
+            if (nom < 0 || nom >= uindexes.Length)
+                throw new ArgumentOutOfRangeException(nameof(nom));
+            if (uindexes[nom] is not UIndex index)
+                throw new NotSupportedException("Ordered traversal requires a UIndex without hashing.");
+
+            return index.GetAllOrdered();
+        }
+
         public IEnumerable<object> GetAllBySample(int nom, object osample)
         {
             if (uindexes[nom] is UIndex uind)

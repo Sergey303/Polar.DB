@@ -120,6 +120,38 @@ Primary and external key fields must implement both `IComparable` and `IComparab
 - Using `DbSet<T>` for typed append, primary-key lookup, complete scans, and external-key lookup.
 - Building and using indexes with currently supported APIs (`SVectorIndex`, `UVectorIndex`, `UVecIndex`, `UIndex`) in `USequence` scenarios.
 
+## Ordered index traversal
+
+A non-hashed `UIndex` can enumerate current applicable records in comparer order.
+Configure it before loading/building the sequence (or before refreshing an existing
+sequence), using the same index storage and configuration on reopen.
+
+```csharp
+using Polar.Universal;
+
+// For an existing USequence of object[] records with a configured primary key:
+var byName = new UIndex(streamGen, sequence,
+    applicable: _ => true,
+    hashFunc: null,
+    comp: Comparer<object>.Create((a, b) =>
+        StringComparer.Ordinal.Compare((string)((object[])a)[1],
+                                       (string)((object[])b)[1])));
+sequence.uindexes = new IUIndex[] { byName };
+sequence.Build();
+
+foreach (var row in byName.GetAllOrdered())
+    Console.WriteLine(((object[])row)[1]);
+
+// Equivalent: sequence.GetAllOrdered(0).
+```
+
+The persistent index contains sorted Int64 record offsets. Traversal lazily merges
+the persisted order with the dynamic tail and excludes superseded or deleted
+records. Only the dynamic part may need sorting before traversal. Equal keys in
+newly built snapshots are ordered by ascending physical offset; rebuild older
+snapshots if that tie order is required. Do not mutate the sequence or index while
+enumerating. Hash-based indexes do not provide global comparer order.
+
 ## Storage Model Constraints
 
 - The logical end of valid data is the primary boundary, not incidental `Stream.Position` cursor movement.
