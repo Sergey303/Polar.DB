@@ -41,6 +41,13 @@ internal sealed class OffsetSelection
         }
     }
 
+    internal IEnumerable<(long Offset, IComparable Key)>? CoveringKeys(string field)
+    {
+        if (Snapshot is not { } snapshot) return null;
+        int position = snapshot.FieldPosition(field);
+        return position < 0 ? null : snapshot.Entries(_start, Count).Select(entry => (entry.Offset, entry.Key[position]));
+    }
+
     internal OffsetSelection Intersect(OffsetSelection other)
     {
         if (Snapshot != null && ReferenceEquals(Snapshot, other.Snapshot))

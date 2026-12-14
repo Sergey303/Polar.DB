@@ -1,20 +1,23 @@
 using System.Linq.Expressions;
 using Polar.DB.Typed.Runtime;
+using Polar.DB.Typed.Concurrency;
 
 namespace Polar.DB.Typed;
 
-/// <summary>Immutable query specification. Evaluated under its owning table's gate.</summary>
-public sealed class IndexSelection<T>
+/// <summary>Immutable query specification. Evaluated under all participating table gates.</summary>
+public sealed partial class IndexSelection<T>
 {
     private readonly DbSet<T> _table;
     private readonly Func<OffsetSelection>? _plan;
     private readonly string? _order;
-    internal IndexSelection(DbSet<T> table, Func<OffsetSelection>? plan = null, string? order = null)
-    { _table = table; _plan = plan; _order = order; }
+    private readonly QueryDependencies _dependencies;
+    internal IndexSelection(DbSet<T> table, Func<OffsetSelection>? plan = null, string? order = null,
+        QueryDependencies? dependencies = null)
+    { _table = table; _plan = plan; _order = order; _dependencies = dependencies ?? new(table.QueryDependency); }
 
     internal OffsetSelection Evaluate() => _plan?.Invoke() ?? _table.AllQueryOffsets();
     internal IndexSelection<T> Add(Func<OffsetSelection> next) =>
-        new(_table, _plan == null ? next : () => _plan().Intersect(next()), _order);
+        new(_table, _plan == null ? next : () => _plan().Intersect(next()), _order, _dependencies);
 
     public IndexSelection<T> Equal<TKey>(Expression<Func<T, TKey>> field, TKey value)
         where TKey : IComparable<TKey>, IComparable =>
@@ -57,7 +60,7 @@ public sealed class IndexSelection<T>
     {
         ArgumentNullException.ThrowIfNull(other);
         if (!ReferenceEquals(_table, other._table)) throw new ArgumentException("Selections belong to different tables.");
-        return new(_table, () => combine(Evaluate(), other.Evaluate()), _order);
+        return new(_table, () => combine(Evaluate(), other.Evaluate()), _order, _dependencies.Combine(other._dependencies));
     }
 
     public IndexSelection<T> GreaterThan<TKey>(Expression<Func<T, TKey>> field, TKey value)
@@ -72,10 +75,10 @@ public sealed class IndexSelection<T>
         ArgumentNullException.ThrowIfNull(group);
         var other = group(new IndexOrGroup<T>(_table)).Selection
             ?? throw new ArgumentException("OR group must contain conditions.");
-        return _plan == null ? new IndexSelection<T>(_table, other.Evaluate, _order) : Intersect(other);
+        return _plan == null ? new IndexSelection<T>(_table, other.Evaluate, _order, _dependencies.Combine(other._dependencies)) : Intersect(other);
     }
 
-    public IndexSelection<T> OrderByIndex(string name) => new(_table, _plan, name);
+    public IndexSelection<T> OrderByIndex(string name) => new(_table, _plan, name, _dependencies);
     internal OffsetSelection Ordered()
     {
         var order = _order == null ? null : _table.QueryIndexByName(_order).Snapshot();
@@ -83,10 +86,10 @@ public sealed class IndexSelection<T>
         return Evaluate().Order(order);
     }
 
-    public long Count() => _table.ExecuteQuery(() => (long)Evaluate().Count);
+    public long Count() => _dependencies.Execute(() => (long)Evaluate().Count);
 
     /// <summary>Describe the evaluated offset selection; may initialize lazy indexes.</summary>
-    public IndexQueryPlan Explain() => _table.ExecuteQuery(() =>
+    public IndexQueryPlan Explain() => _dependencies.Execute(() =>
     {
         var ordered = Ordered();
         return new IndexQueryPlan(_order, ordered.Snapshot != null ? "contiguous-index-range" : "materialized-offsets",
@@ -95,34 +98,35 @@ public sealed class IndexSelection<T>
 
     public IReadOnlyList<T> GetPage(long offset, int limit) => Page(offset, limit);
     public IReadOnlyList<T> Page(long offset, int limit) =>
-        _table.ExecuteQuery(() => _table.ReadQueryPage(Ordered(), offset, limit));
-    public IndexPage<T> PageWithTotal(long offset, int limit) => _table.ExecuteQuery(() =>
+        _dependencies.Execute(() => _table.ReadQueryPage(Ordered(), offset, limit));
+    public IndexPage<T> PageWithTotal(long offset, int limit) => _dependencies.Execute(() =>
     {
         var ordered = Ordered();
         return new IndexPage<T>(ordered.Count, offset, _table.ReadQueryPage(ordered, offset, limit));
     });
 
-    public PreparedSelection<T> Prepare() => _table.ExecuteQuery(() => new PreparedSelection<T>(_table, Ordered(), _table.QueryRevision));
+    public PreparedSelection<T> Prepare() => _dependencies.Execute(() => new PreparedSelection<T>(_table, Ordered(), _dependencies, _dependencies.Capture()));
 }
 
-/// <summary>A prepared selection is valid until the next table mutation.</summary>
+/// <summary>A prepared selection is valid until a participating table mutates.</summary>
 public sealed class PreparedSelection<T>
 {
     private readonly DbSet<T> _table;
     private readonly OffsetSelection _selection;
-    private readonly long _revision;
-    internal PreparedSelection(DbSet<T> table, OffsetSelection selection, long revision)
-    { _table = table; _selection = selection; _revision = revision; }
+    private readonly QueryDependencies _dependencies;
+    private readonly long[] _revisions;
+    internal PreparedSelection(DbSet<T> table, OffsetSelection selection, QueryDependencies dependencies, long[] revisions)
+    { _table = table; _selection = selection; _dependencies = dependencies; _revisions = revisions; }
 
-    public long Count() => _table.ExecuteQuery(() => { Validate(); return (long)_selection.Count; });
-    public IReadOnlyList<T> Page(long offset, int limit) => _table.ExecuteQuery(() =>
+    public long Count() => _dependencies.Execute(() => { Validate(); return (long)_selection.Count; });
+    public IReadOnlyList<T> Page(long offset, int limit) => _dependencies.Execute(() =>
     { Validate(); return _table.ReadQueryPage(_selection, offset, limit); });
 
     public IReadOnlyList<T> GetPage(long offset, int limit) => Page(offset, limit);
 
     private void Validate()
     {
-        if (_table.QueryRevision != _revision) throw new InvalidOperationException("Prepared selection invalidated by table mutation.");
+        _dependencies.Validate(_revisions);
     }
 }
 

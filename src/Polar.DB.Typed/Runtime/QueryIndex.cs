@@ -9,6 +9,7 @@ internal sealed partial class QueryIndex : IUIndex
     private readonly USequence _source;
     private readonly FieldScheme[] _fields;
     private readonly bool[] _descending;
+    private readonly string[] _fieldNames;
     private readonly List<IndexEntry> _delta = new();
     private IndexEntry[] _static = Array.Empty<IndexEntry>();
     private IndexSnapshot? _snapshot;
@@ -19,6 +20,7 @@ internal sealed partial class QueryIndex : IUIndex
     {
         _source = source;
         _fields = fields;
+        _fieldNames = fields.Select(f => f.Name).ToArray();
         _descending = descending;
     }
 
@@ -48,7 +50,7 @@ internal sealed partial class QueryIndex : IUIndex
         if (_snapshot != null) return _snapshot;
         var delta = _delta.ToArray();
         Array.Sort(delta, Compare);
-        _snapshot = new IndexSnapshot(_static, delta, Compare, ReadEntry);
+        _snapshot = new IndexSnapshot(_static, delta, Compare, ReadEntry, _fieldNames);
         _deltaPreparations++;
         return _snapshot;
     }
@@ -105,7 +107,7 @@ internal sealed partial class QueryIndex : IUIndex
         _source.Scan((offset, record) => { entries.Add(MakeEntry(record, offset)); return true; });
         entries.Sort(Compare);
         _static = entries.ToArray();
-        _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry);
+        _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
         _staticBuilds++;
         _delta.Clear();
         _built = true;

@@ -2,6 +2,7 @@
 
 Status: design, not an implemented API. Baseline: 7f398b5. See [existing API](INDEX_COMPOSITION_API_DESIGN.md) and [acceptance plan](INDEX_QUERY_ACCEPTANCE.md).
 Dynamic mutation semantics are specified in [INDEX_DYNAMIC_CONTRACT.md](INDEX_DYNAMIC_CONTRACT.md), a normative amendment.
+Initial P1 implementation: [typed cross-table queries](INDEX_CROSS_TABLE_QUERY.md).
 No domain ontology, SQL or IQueryable dependencies. Preserve existing public APIs and file formats.
 
 ## 1. Identity and read consistency

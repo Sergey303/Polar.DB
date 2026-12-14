@@ -78,6 +78,7 @@ Important compatibility rule:
 - [Indexed query contract v1](docs/INDEX_QUERY_CONTRACT.md) and [implementation gates](docs/INDEX_QUERY_ACCEPTANCE.md)
 - [Dynamic index contract](docs/INDEX_DYNAMIC_CONTRACT.md): committed revisions, sparse deltas, recovery and compaction.
 - [D1 append-only implementation](docs/INDEX_DYNAMIC_APPEND.md): sparse typed index mechanics, tests and benchmark command.
+- [P1 cross-table query implementation](docs/INDEX_CROSS_TABLE_QUERY.md): key projection, semi/anti-joins and revision checks.
 
 ## Benchmarks and generated artifacts
 

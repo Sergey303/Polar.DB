@@ -1,3 +1,4 @@
+using Polar.DB.Typed.Concurrency;
 using Polar.DB.Typed.Runtime;
 using Polar.DB.Typed.Schema;
 
@@ -8,6 +9,7 @@ public sealed partial class DbSet<T>
     private readonly Dictionary<string, IndexField[]> _queryDefinitions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, QueryIndex> _queryIndexes = new(StringComparer.Ordinal);
     private FieldScheme[] _queryKeyFields = Array.Empty<FieldScheme>();
+    internal QueryDependency QueryDependency { get; }
     internal long QueryRevision { get; private set; }
 
     private void ConfigureQueryIndexes(DbSetOptions<T> options)
@@ -50,12 +52,14 @@ public sealed partial class DbSet<T>
 
     internal QueryIndex LeadingQueryIndex(string field)
     {
-        var names = _queryDefinitions.Where(p => p.Value[0].Name == field)
-            .OrderBy(p => p.Value.Length).ThenBy(p => p.Key, StringComparer.Ordinal);
-        string name = names.FirstOrDefault().Key
+        string name = FindLeadingQueryIndex(field)
             ?? throw new InvalidOperationException($"No query index starts with '{field}'.");
         return QueryIndexByName(name);
     }
+
+    internal string? FindLeadingQueryIndex(string field) =>
+        _queryDefinitions.Where(p => p.Value[0].Name == field)
+            .OrderBy(p => p.Value.Length).ThenBy(p => p.Key, StringComparer.Ordinal).FirstOrDefault().Key;
 
     internal QueryIndex QueryIndexByName(string name)
     {

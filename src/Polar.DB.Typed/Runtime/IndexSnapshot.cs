@@ -7,15 +7,17 @@ internal sealed class IndexSnapshot
     private readonly IndexEntry[] _delta;
     private readonly int[] _insertedRanks;
     private readonly Comparison<IndexEntry> _compare;
+    private readonly string[] _fieldNames;
     private readonly Func<long, IndexEntry> _readEntry;
 
     internal IndexSnapshot(IndexEntry[] staticEntries, IndexEntry[] delta,
-        Comparison<IndexEntry> compare, Func<long, IndexEntry> readEntry)
+        Comparison<IndexEntry> compare, Func<long, IndexEntry> readEntry, string[] fieldNames)
     {
         _static = staticEntries;
         _delta = delta;
         _compare = compare;
         _readEntry = readEntry;
+        _fieldNames = fieldNames;
         Count = checked(staticEntries.Length + delta.Length);
         _insertedRanks = new int[delta.Length];
         for (int i = 0; i < delta.Length; i++)
@@ -52,7 +54,11 @@ internal sealed class IndexSnapshot
     }
 
     // One seek, then a sequential traversal of only the requested logical slice.
-    internal IEnumerable<long> Offsets(int start, int count)
+    internal IEnumerable<long> Offsets(int start, int count) => Entries(start, count).Select(entry => entry.Offset);
+
+    internal int FieldPosition(string name) => Array.IndexOf(_fieldNames, name);
+
+    internal IEnumerable<IndexEntry> Entries(int start, int count)
     {
         if (count == 0) yield break;
         int found = Array.BinarySearch(_insertedRanks, start);
@@ -62,9 +68,9 @@ internal sealed class IndexSnapshot
         {
             int rank = start + i;
             if (dynamic < _delta.Length && _insertedRanks[dynamic] == rank)
-                yield return _delta[dynamic++].Offset;
+                yield return _delta[dynamic++];
             else
-                yield return _static[physical++].Offset;
+                yield return _static[physical++];
         }
     }
 

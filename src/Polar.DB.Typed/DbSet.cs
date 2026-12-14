@@ -43,6 +43,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
             new USequencePrimaryKeyIndex<T>(_owner.Active, _scheme.FromRecord));
         _externalKeyIndexFactory = new ExternalKeyIndexFactory<T>(_tablePath, _owner.Active, _scheme.FromRecord);
         BuildPrimaryKeyMap();
+        QueryDependency = new QueryDependency(_gate, () => QueryRevision, ThrowIfDisposed);
     }
 
     public int Count
