@@ -11,8 +11,8 @@ public sealed class TableIndex<T>
     internal TableIndex(DbSet<T> table, string name) { _table = table; _name = name; }
     /// <summary>Consolidate this process-local index explicitly; does not rewrite data.</summary>
     public void Rebuild() => _table.ExecuteQuery(() => { _table.QueryIndexByName(_name).Build(); return true; });
-    /// <summary>Persist the current append-only index and its source checkpoint explicitly.</summary>
-    public void Checkpoint() => _table.ExecuteQuery(() => { _table.QueryIndexByName(_name).Checkpoint(); return true; });
+    /// <summary>Persist the current index and its source checkpoint explicitly.</summary>
+    public void Checkpoint() => _table.ExecuteQuery(() => { _table.QueryIndexByName(_name).Checkpoint(_table.QueryRowCount); return true; });
     public IndexStorageDiagnostics Diagnostics() => _table.ExecuteQuery(() => _table.QueryIndexByName(_name).Diagnostics());
     public IndexSelection<T> All() => _table.Query().OrderByIndex(_name);
     public IndexSelection<T> Equal(params IComparable[] prefix) => All().EqualPrefix(_name, prefix);
@@ -62,4 +62,5 @@ public sealed record IndexStorageDiagnostics(int StaticRows, int DynamicRows, lo
 {
     public long CheckpointLoads { get; init; }
     public long ReplayedRows { get; init; }
+    public int RemovedStaticRows { get; init; }
 }

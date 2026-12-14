@@ -16,10 +16,16 @@ namespace Polar.Universal
         private IPrimaryKeyAccessor? _primaryKeyAccessor;
         internal bool ElementChanged(IComparable key) => primaryKeyIndex.ElementChanged(key);
         internal long LogicalTail => sequence.AppendOffset;
-        internal bool HasStalePrimarySnapshotRows => primaryKeyIndex.GetStaleOffsetsSnapshot().Length != 0;
+        internal long[] StalePrimarySnapshotOffsets => primaryKeyIndex.GetStaleOffsetsSnapshot();
 
-        // For append-only derived checkpoints. Call under the owning table gate.
-        internal bool TryScanAppendTail(long tail, long count, Func<long, object, bool> handler)
+        internal bool TryGetLiveOffset(IComparable key, out long offset)
+        {
+            if (!primaryKeyIndex.TryGetExactlyOneOffsetByKey(key, out offset)) return false;
+            return IsOriginalAndNotEmpty(GetByOffset(offset), offset);
+        }
+
+        // For derived checkpoints. Count is physical; emit only current rows. Call under the owning table gate.
+        internal bool TryScanCurrentTail(long tail, long count, Func<long, object, bool> handler)
         {
             if (tail < 8 || tail > LogicalTail || count < 0 || count > sequence.Count())
                 return false;
@@ -29,7 +35,7 @@ namespace Polar.Universal
                 long visited = 0;
                 foreach (var pair in sequence.OffsetValuePairs(tail, count))
                 {
-                    if (!IsOriginalAndNotEmpty(pair.Value, pair.Offset) || !handler(pair.Offset, pair.Value))
+                    if (IsOriginalAndNotEmpty(pair.Value, pair.Offset) && !handler(pair.Offset, pair.Value))
                         return false;
                     visited++;
                 }

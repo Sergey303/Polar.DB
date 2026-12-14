@@ -7,22 +7,17 @@ internal sealed partial class QueryIndex
 
     internal void ConfigureCheckpoint(QueryCheckpointStore store) => _checkpointStore = store;
 
-    internal void Open()
+    internal void Open(int liveCount)
     {
-        if (_checkpointStore == null || _source.HasStalePrimarySnapshotRows)
-        {
-            Build();
-            return;
-        }
-        var checkpoint = _checkpointStore.Load(_source.Count(), _source.LogicalTail, Compare);
+        var checkpoint = _checkpointStore?.Load(_source.Count(), _source.LogicalTail, Compare);
         if (checkpoint == null)
         {
             Build();
             return;
         }
         var tail = new List<IndexEntry>();
-        long expected = _source.Count() - checkpoint.Entries.Length;
-        if (!_source.TryScanAppendTail(checkpoint.Tail, expected, (offset, row) =>
+        long expected = _source.Count() - checkpoint.PhysicalCount;
+        if (!_source.TryScanCurrentTail(checkpoint.Tail, expected, (offset, row) =>
         {
             tail.Add(MakeEntry(row, offset));
             return true;
@@ -32,27 +27,41 @@ internal sealed partial class QueryIndex
             return;
         }
 
+        // Primary snapshot was rebuilt on table open. Identify superseded
+        // checkpoint postings without decoding their historical payloads.
+        var stale = _source.StalePrimarySnapshotOffsets.ToHashSet();
+        var removed = new List<long>();
+        if (stale.Count != 0)
+            for (int i = 0; i < checkpoint.Entries.Length; i++)
+                if (stale.Contains(checkpoint.Entries[i].Offset)) removed.Add(i);
+        if (checkpoint.Entries.Length - removed.Count + tail.Count != liveCount)
+        {
+            Build();
+            return;
+        }
         _static = checkpoint.Entries;
+        _removed.Clear();
+        _removed.UnionWith(removed);
         _delta.Clear();
-        _delta.AddRange(tail);
+        foreach (var entry in tail) _delta.Add(entry.Offset, entry);
         _snapshot = null;
         _built = true;
         _checkpointLoads++;
-        _replayedRows += tail.Count;
+        _replayedRows += expected;
     }
 
-    internal void Checkpoint()
+    internal void Checkpoint(int liveCount)
     {
         if (_checkpointStore == null) throw new InvalidOperationException("No checkpoint storage configured.");
         var snapshot = Snapshot();
-        if (snapshot.Count != _source.Count() || _source.HasStalePrimarySnapshotRows)
-            throw new InvalidOperationException("Typed checkpoints require an append-only sequence.");
+        if (snapshot.Count != liveCount)
+            throw new InvalidOperationException("Checkpoint live row count mismatch.");
         _source.Flush();
-        // Consolidate at an explicit checkpoint, never in ordinary read-after-append.
         var entries = snapshot.Entries(0, snapshot.Count).ToArray();
-        _checkpointStore.Save(entries, _source.LogicalTail);
+        _checkpointStore.Save(entries, _source.LogicalTail, _source.Count());
         _static = entries;
         _delta.Clear();
+        _removed.Clear();
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
     }
 }

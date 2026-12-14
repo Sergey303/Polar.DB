@@ -19,6 +19,8 @@ public sealed partial class DbSet<T> : IDbSet<T>
     private readonly ActiveSequenceOwner _owner;
     private readonly IExternalKeyIndexFactory<T> _externalKeyIndexFactory;
     private bool _disposed;
+    private int _liveCount;
+    private bool _hasReplacementsSinceOpen;
 
     public DbSet(string rootPath)
         : this(rootPath, _ => { })
@@ -51,12 +53,12 @@ public sealed partial class DbSet<T> : IDbSet<T>
         get
         {
             ThrowIfDisposed();
-            return _gate.Read(() => _primaryKeyMap.Count);
+            return _gate.Read(() => _liveCount);
         }
     }
 
     internal int PendingAppendCount => _appendCollector.Count;
-    internal int PrimaryKeyCount => _primaryKeyMap.Count;
+    internal int PrimaryKeyCount => _liveCount;
     internal int ExternalKeyIndexCount => _externalKeyIndexes.Count;
 
     public DbSetDiagnostics Diagnostics()
@@ -70,7 +72,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
             _scheme.FieldNames,
             _scheme.ExternalKeyNames,
             _externalKeyIndexes.BuiltFieldNames,
-            _primaryKeyMap.Count,
+            _liveCount,
             _appendCollector.Count));
     }
 
@@ -200,8 +202,9 @@ public sealed partial class DbSet<T> : IDbSet<T>
             {
                 foreach (PendingRecord item in records)
                 {
-                    _owner.AppendElement(item.Record);
                     activeSequenceChanged = true;
+                    _owner.AppendElement(item.Record);
+                    _liveCount++;
 
                     _appendCollector.Append(item.Record);
                 }
@@ -248,11 +251,12 @@ public sealed partial class DbSet<T> : IDbSet<T>
     private void BuildPrimaryKeyMap()
     {
         _primaryKeyMap.Build();
+        _liveCount = checked((int)(_owner.Active.Count() - _owner.Active.StalePrimarySnapshotOffsets.Length));
     }
 
     private void TryRecoverInMemoryMaps()
     {
-        _primaryKeyMap.Build();
+        BuildPrimaryKeyMap();
         _externalKeyIndexes.RebuildExisting();
     }
 

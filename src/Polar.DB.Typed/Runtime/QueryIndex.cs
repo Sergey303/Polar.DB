@@ -10,7 +10,8 @@ internal sealed partial class QueryIndex : IUIndex
     private readonly FieldScheme[] _fields;
     private readonly bool[] _descending;
     private readonly string[] _fieldNames;
-    private readonly List<IndexEntry> _delta = new();
+    private readonly Dictionary<long, IndexEntry> _delta = new();
+    private readonly HashSet<long> _removed = new();
     private IndexEntry[] _static = Array.Empty<IndexEntry>();
     private IndexSnapshot? _snapshot;
     private long _staticBuilds, _deltaPreparations;
@@ -48,9 +49,9 @@ internal sealed partial class QueryIndex : IUIndex
     {
         if (!_built) Build();
         if (_snapshot != null) return _snapshot;
-        var delta = _delta.ToArray();
+        var delta = _delta.Values.ToArray();
         Array.Sort(delta, Compare);
-        _snapshot = new IndexSnapshot(_static, delta, Compare, ReadEntry, _fieldNames);
+        _snapshot = new IndexSnapshot(_static, delta, Compare, ReadEntry, _fieldNames, _removed.Order().ToArray());
         _deltaPreparations++;
         return _snapshot;
     }
@@ -60,7 +61,7 @@ internal sealed partial class QueryIndex : IUIndex
     internal IndexStorageDiagnostics Diagnostics()
     {
         var snapshot = Snapshot();
-        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows };
+        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows, RemovedStaticRows = snapshot.RemovedCount };
     }
 
     internal OffsetSelection Equal(IComparable[] prefix)
@@ -110,17 +111,31 @@ internal sealed partial class QueryIndex : IUIndex
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
         _staticBuilds++;
         _delta.Clear();
+        _removed.Clear();
         _built = true;
     }
 
     public void OnAppendElement(object element, long offset)
     {
         if (!_built) return;
-        _delta.Add(MakeEntry(element, offset));
+        _delta.Add(offset, MakeEntry(element, offset));
         _snapshot = null;
     }
 
-    public void Clear() { _snapshot = null; _static = Array.Empty<IndexEntry>(); _delta.Clear(); _built = false; }
+    internal void RemoveVersion(object oldRecord, long oldOffset)
+    {
+        if (!_built) return;
+        if (!_delta.Remove(oldOffset))
+        {
+            var entry = MakeEntry(oldRecord, oldOffset);
+            int rank = Array.BinarySearch(_static, entry, Comparer<IndexEntry>.Create(Compare));
+            if (rank < 0 || !_removed.Add(rank))
+                throw new InvalidOperationException("Previous live version missing from query index.");
+        }
+        _snapshot = null;
+    }
+
+    public void Clear() { _snapshot = null; _static = Array.Empty<IndexEntry>(); _delta.Clear(); _removed.Clear(); _built = false; }
     public void Refresh() => Clear();
     public void Flush() { }
     public void Close() => Clear();

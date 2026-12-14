@@ -4,7 +4,7 @@ namespace Polar.DB.Typed;
 
 public sealed partial class DbSet<T>
 {
-    internal int QueryRowCount => _primaryKeyMap.Count;
+    internal int QueryRowCount => _liveCount;
 
     internal void ValidateProjectionField<TKey>(string name) =>
         _scheme.GetField(name).EnsureClrType<TKey>();

@@ -1,7 +1,7 @@
 # D1: append-only sparse typed indexes
 
 Implemented increment of [dynamic index contract](INDEX_DYNAMIC_CONTRACT.md).
-Scope: process-local typed QueryIndex; append-only single-valued keys. No new persistent file format, durable batch protocol, update/delete API, or Factograph integration.
+Scope of this historical increment: process-local typed QueryIndex; append-only single-valued keys. See [replacement increment](INDEX_DYNAMIC_REPLACE.md) for sparse removal ranks and versioned checkpoints. No new persistent file format, durable batch protocol, update/delete API, or Factograph integration.
 
 ## Mechanics
 

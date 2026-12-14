@@ -2,13 +2,13 @@ using System.Text;
 
 namespace Polar.DB.Typed.Runtime;
 
-internal sealed record QueryCheckpoint(IndexEntry[] Entries, long Tail);
+internal sealed record QueryCheckpoint(IndexEntry[] Entries, long Tail, long PhysicalCount);
 
 internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes)
 {
     private const int Magic = 0x50445149; // PDQI
-    private const int Version = 1;
-    private const int HeaderBytes = 4 + 4 + 32 + 8 + 8 + 32;
+    private const int Version = 2;
+    private const int HeaderBytes = 4 + 4 + 32 + 8 + 8 + 32; // v1 minimum
 
     internal QueryCheckpoint? Load(long count, long tail, Comparison<IndexEntry> compare)
     {
@@ -22,14 +22,17 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             using var reader = new BinaryReader(file, Encoding.UTF8, true);
             if (!hash.AsSpan().SequenceEqual(QueryCheckpointCodec.ReadExact(reader, 32))) return null;
             file.Position = 0;
-            if (reader.ReadInt32() != Magic || reader.ReadInt32() != Version ||
+            if (reader.ReadInt32() != Magic) return null;
+            int version = reader.ReadInt32();
+            if ((version != 1 && version != Version) ||
                 !definition.AsSpan().SequenceEqual(QueryCheckpointCodec.ReadExact(reader, 32))) return null;
             long rows = reader.ReadInt64(), checkpointTail = reader.ReadInt64();
-            if (rows < 0 || rows > count || rows > int.MaxValue ||
-                rows > (payloadEnd - HeaderBytes) / (8 + keyTypes.Length) ||
+            long physical = version == 1 ? rows : reader.ReadInt64();
+            if (rows < 0 || rows > physical || physical > count || rows > int.MaxValue ||
+                rows > (payloadEnd - HeaderBytes - (version == 1 ? 0 : 8)) / (8 + keyTypes.Length) ||
                 checkpointTail < 8 || checkpointTail > tail ||
-                (rows == 0 && checkpointTail != 8) ||
-                ((rows == count) != (checkpointTail == tail))) return null;
+                (physical == 0 && checkpointTail != 8) ||
+                ((physical == count) != (checkpointTail == tail))) return null;
             byte[] dataHash = QueryCheckpointCodec.ReadExact(reader, 32);
             if (!dataHash.AsSpan().SequenceEqual(QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail)))
                 return null;
@@ -45,7 +48,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 entries[i] = entry;
             }
             if (file.Position != payloadEnd) return null;
-            return new(entries, checkpointTail);
+            return new(entries, checkpointTail, physical);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or ArgumentException or OverflowException)
         {
@@ -53,7 +56,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
         }
     }
 
-    internal void Save(IndexEntry[] entries, long tail)
+    internal void Save(IndexEntry[] entries, long tail, long physicalCount)
     {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -63,7 +66,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             using (var writer = new BinaryWriter(file, Encoding.UTF8, true))
             {
                 writer.Write(Magic); writer.Write(Version); writer.Write(definition);
-                writer.Write((long)entries.Length); writer.Write(tail); writer.Write(dataHash);
+                writer.Write((long)entries.Length); writer.Write(tail); writer.Write(physicalCount); writer.Write(dataHash);
                 foreach (var entry in entries)
                 {
                     writer.Write(entry.Offset);

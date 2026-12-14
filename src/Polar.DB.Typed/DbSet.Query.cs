@@ -76,7 +76,8 @@ public sealed partial class DbSet<T>
             definition.Select(f => (f.Name, f.Descending)));
         index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
             Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray()));
-        index.Open();
+        if (_hasReplacementsSinceOpen) index.Build();
+        else index.Open(_liveCount);
         _queryIndexes.Add(name, index);
         UpdateActiveExternalKeyIndexes();
         return index;

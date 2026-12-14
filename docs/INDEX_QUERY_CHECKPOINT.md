@@ -1,6 +1,6 @@
 # P2/D2 increment: persistent append-only typed index checkpoints
 
-Status: implemented optional derived index checkpoint and tail replay; not a durable transaction protocol. See [dynamic contract](INDEX_DYNAMIC_CONTRACT.md).
+Status: initial optional derived index checkpoint and tail replay; not a durable transaction protocol. Updated implementation for version history and v2 sidecars: [replacement increment](INDEX_DYNAMIC_REPLACE.md). The rest of this document describes the original append-only v1 increment. See [dynamic contract](INDEX_DYNAMIC_CONTRACT.md).
 
 ## API
 
