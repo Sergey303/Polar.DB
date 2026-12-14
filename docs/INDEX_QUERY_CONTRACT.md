@@ -1,12 +1,13 @@
 # Indexed query contract v1 (proposed normative design)
 
 Status: design, not an implemented API. Baseline: 7f398b5. See [existing API](INDEX_COMPOSITION_API_DESIGN.md) and [acceptance plan](INDEX_QUERY_ACCEPTANCE.md).
+Dynamic mutation semantics are specified in [INDEX_DYNAMIC_CONTRACT.md](INDEX_DYNAMIC_CONTRACT.md), a normative amendment.
 No domain ontology, SQL or IQueryable dependencies. Preserve existing public APIs and file formats.
 
 ## 1. Identity and read consistency
 - A table T has stable unique logical primary keys K(T); a physical offset is private and meaningful only in its table/revision.
 - A read session S identifies a database generation plus a revision vector for all participating tables and index definitions. Every operator consumes and returns selections in S.
-- First implementation: immutable published generations; for mutable tables use a revision-validated preparation protocol (canonical lock ordering or validate all revisions before publication and page access). Reject a stale session; do not promise MVCC.
+- Initial integration may use immutable published generations. Mutable tables must expose one committed batch revision and revision-validated read protocol, as specified in the dynamic contract. Reject stale sessions; do not promise MVCC.
 - Do not retain locks across application callbacks, requests, or lazy public enumerators. Cross-table locking must have a fixed ordering; never acquire an arbitrary second lock inside a table callback.
 - A selection is a set of distinct logical row identities in T, not a bag of index occurrences. Multiple matching index keys never multiply membership. The order is separate from membership.
 - A prepared query binds all dependencies, comparator versions and normalized arguments. Disposal, mutation, incompatible index/schema revision or generation replacement invalidates it. Never silently refresh under the same token.
@@ -55,7 +56,7 @@ Logical definition is independent of implementation: table ID, index ID/name, ke
 - Text exact/prefix/range use explicitly declared normalized key or collation; substring requires a residual scan or n-gram candidates with exact verification. A locale sort key does not automatically support textual prefix or substring.
 - Reopen must validate table generation, schema and index-definition fingerprint, row-reference range and complete build marker. An incompatible or damaged derived index is rebuilt or query fails clearly; never silently used.
 - Persist immutable index files and manifest together in a staging generation, flush durable data/metadata, publish atomically using the existing generation mechanism. Prior generation remains readable until reader leases end. No partial publication across dependent tables.
-- Mutable append/checkpoint/recovery can reuse UIndex sparse rank correction after equivalence tests. Do not overwrite existing persistent formats or claim durability for current lazy RAM arrays.
+- Mutable indexes must maintain logical static plus dynamic components; small changes must not force a full array merge at lookup. Reuse/generalize UIndex sparse rank correction after equivalence tests. Do not overwrite existing persistent formats or claim durability for current lazy RAM arrays.
 
 ## 6. Execution strategies and costs
 Let N be index size, A/B candidate counts, D distinct join keys, M matched rows, H group occurrences, K page limit.
