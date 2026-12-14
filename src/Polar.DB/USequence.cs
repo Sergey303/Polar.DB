@@ -16,6 +16,30 @@ namespace Polar.Universal
         private IPrimaryKeyAccessor? _primaryKeyAccessor;
         internal bool ElementChanged(IComparable key) => primaryKeyIndex.ElementChanged(key);
         internal long LogicalTail => sequence.AppendOffset;
+        internal bool HasStalePrimarySnapshotRows => primaryKeyIndex.GetStaleOffsetsSnapshot().Length != 0;
+
+        // For append-only derived checkpoints. Call under the owning table gate.
+        internal bool TryScanAppendTail(long tail, long count, Func<long, object, bool> handler)
+        {
+            if (tail < 8 || tail > LogicalTail || count < 0 || count > sequence.Count())
+                return false;
+            if (count == 0) return tail == LogicalTail;
+            try
+            {
+                long visited = 0;
+                foreach (var pair in sequence.OffsetValuePairs(tail, count))
+                {
+                    if (!IsOriginalAndNotEmpty(pair.Value, pair.Offset) || !handler(pair.Offset, pair.Value))
+                        return false;
+                    visited++;
+                }
+                return visited == count && sequence.Media.Position == LogicalTail;
+            }
+            catch (ArgumentOutOfRangeException) { return false; }
+            catch (EndOfStreamException) { return false; }
+            catch (InvalidDataException) { return false; }
+        }
+
         internal IEnumerable<KeyValuePair<IComparable, long>> DynamicOffsets => primaryKeyIndex.DynamicOffsets;
         internal bool TryGetSnapshotRow(IComparable key, out object value, out long offset) =>
             primaryKeyIndex.TryGetSnapshotRow(key, out value, out offset);

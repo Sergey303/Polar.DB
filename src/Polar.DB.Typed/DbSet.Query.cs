@@ -69,7 +69,14 @@ public sealed partial class DbSet<T>
 
         var index = new QueryIndex(_owner.Active, definition.Select(f => _scheme.GetField(f.Name)).ToArray(),
             definition.Select(f => f.Descending).ToArray());
-        index.Build();
+        string checkpointName = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(name))) + ".qidx";
+        var fingerprint = QueryCheckpointCodec.Definition(name,
+            _scheme.Fields.Select(f => (f.Name, f.ClrType, (int)f.PolarType.Vid)),
+            definition.Select(f => (f.Name, f.Descending)));
+        index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
+            Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray()));
+        index.Open();
         _queryIndexes.Add(name, index);
         UpdateActiveExternalKeyIndexes();
         return index;

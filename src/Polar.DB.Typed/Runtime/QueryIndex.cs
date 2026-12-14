@@ -60,7 +60,7 @@ internal sealed partial class QueryIndex : IUIndex
     internal IndexStorageDiagnostics Diagnostics()
     {
         var snapshot = Snapshot();
-        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations);
+        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows };
     }
 
     internal OffsetSelection Equal(IComparable[] prefix)
