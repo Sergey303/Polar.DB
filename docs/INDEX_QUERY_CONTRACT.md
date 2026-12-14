@@ -25,6 +25,8 @@ Let U(T,S) be the live rows in T visible to the caller's supplied input selectio
 - Arbitrary residual predicates can run only on candidates; they execute before exact count, grouping and page. Explain marks the row/key decoding and full scan if required.
 
 ## 3. Ordering and grouping
+
+Initial implementation: [prepared views](INDEX_PREPARED_VIEWS.md), including scalar/related grouping, explicit MIN/MAX reduction and stable logical-key ordering. Nested groups, numeric Sum and derived key transformations remain open.
 A sort is an ordered list of (key selector, comparer identity, direction, missing policy, multi-value reduction). Single-valued table fields need no reduction. Derived keys may use joined key streams or caller-provided versioned projections.
 - Compare lexicographically by sort components, then stable logical key ascending. Missing last is independent of ascending/descending. Reverse order must not reverse the missing partition or stable tie-breaker inadvertently.
 - For multi-value order, the caller chooses MIN, MAX or a declared scalar; direction does not change the reduction. Reduction uses the declared comparator and only values in the supplied selection. No default cross-table reduction in the engine.

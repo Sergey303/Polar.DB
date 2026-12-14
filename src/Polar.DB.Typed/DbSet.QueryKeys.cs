@@ -9,10 +9,11 @@ public sealed partial class DbSet<T>
     internal void ValidateProjectionField<TKey>(string name) =>
         _scheme.GetField(name).EnsureClrType<TKey>();
 
-    internal OffsetSelection ProjectionOffsets(string name)
+    internal OffsetSelection ProjectionOffsets(string name, string? second = null)
     {
         var covering = _queryDefinitions.Where(pair => pair.Value.Any(f => f.Name == name))
-            .OrderBy(pair => pair.Value.Length).ThenBy(pair => pair.Key, StringComparer.Ordinal).FirstOrDefault();
+            .OrderByDescending(pair => second != null && pair.Value.Any(f => f.Name == second))
+            .ThenBy(pair => pair.Value.Length).ThenBy(pair => pair.Key, StringComparer.Ordinal).FirstOrDefault();
         if (covering.Key == null) return AllQueryOffsets();
         var snapshot = QueryIndexByName(covering.Key).Snapshot();
         return new OffsetSelection(snapshot, 0, snapshot.Count);
