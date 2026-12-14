@@ -4,11 +4,17 @@ internal sealed class DbSetGate : IDisposable
 {
     private readonly ReaderWriterLockSlim _lock = new();
     private readonly object _sequenceReadLock = new();
+    private bool _poisoned;
+    internal void Poison() => _poisoned = true;
+    private void EnsureUsable()
+    {
+        if (_poisoned) throw new InvalidOperationException("Table requires committed-batch recovery.");
+    }
 
     public TResult Read<TResult>(Func<TResult> read)
     {
         _lock.EnterReadLock();
-        try { return read(); }
+        try { EnsureUsable(); return read(); }
         finally { _lock.ExitReadLock(); }
     }
 
@@ -17,6 +23,7 @@ internal sealed class DbSetGate : IDisposable
         _lock.EnterReadLock();
         try
         {
+            EnsureUsable();
             lock (_sequenceReadLock)
             {
                 return read();
@@ -31,7 +38,7 @@ internal sealed class DbSetGate : IDisposable
     public void Write(Action write, Action? rollback = null)
     {
         _lock.EnterWriteLock();
-        try { write(); }
+        try { EnsureUsable(); write(); }
         catch
         {
             rollback?.Invoke();

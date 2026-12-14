@@ -6,6 +6,7 @@ public sealed partial class DbSet<T>
     public bool Delete(IComparable key)
     {
         ThrowIfDisposed();
+        EnsureStandaloneWrite();
         if (!_scheme.TombstonesEnabled)
             throw new NotSupportedException("Deletion requires EnableDeletion on a new table.");
         var storageKey = _scheme.NormalizeKey(key);

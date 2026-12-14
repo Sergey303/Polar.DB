@@ -20,7 +20,7 @@ Delete returns true only when an existing live primary key was deleted, false fo
 
 The authoritative USequence is configured with the explicit tombstone predicate. The primary index resolves the last version and treats tombstones as empty. The typed query index removes the previous live posting (static rank or dynamic dictionary entry) and does not add a marker posting. Legacy external indexes remove dynamic entries for the key and skip tombstones. Full scans, covering projections, range counts, pages, joins and external lookups exclude deleted records.
 Checkpoint v2 retains physical count and live count independently. Reopening uses the current primary snapshot's stale offsets and replays only current live tail rows. An empty live index can have a nonempty physical history; reinsertion after such a checkpoint is supported. The query-definition fingerprint includes the hidden layout field in deletion-enabled tables. No legacy data format rewrite. Ordinary sparse deletes do not copy or rebuild the static secondary index. Reopen validation remains linear in bytes and checkpoint entries.
-Tombstones retain previous payload bytes and historical versions; deletion is logical, not secure erasure. No crash-atomic batch, durable journal, data compaction or multi-table transaction guarantee is introduced. Explicit layout migration and durable cross-table commit are later tasks.
+Tombstones retain previous payload bytes and historical versions; deletion is logical, not secure erasure. This increment itself introduces no batch protocol. The later [coordinated batch implementation](INDEX_COORDINATED_BATCH.md) adds bounded redo-based multi-table writes in managed roots. Layout migration and physical compaction remain separate.
 
 ## Tests
 

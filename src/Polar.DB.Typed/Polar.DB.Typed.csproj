@@ -26,6 +26,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Polar.DB.Tests" />
     <ProjectReference Include="..\Polar.DB\Polar.DB.csproj" />
   </ItemGroup>
 

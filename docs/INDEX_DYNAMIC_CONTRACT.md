@@ -41,6 +41,8 @@ Grouping and aggregates use live rows and visible values only. A changed group k
 
 ## 5. Read and write consistency
 
+Initial D3 implementation: [coordinated batches](INDEX_COORDINATED_BATCH.md). Managed roots support bounded redo-based commits; full power-loss certification and Factograph integration remain open.
+
 A database read token identifies (generation, committed batch revision, table revision vector, index definition versions). All base tables, secondary indexes and cross-table operations participating in a query must be consistent with that committed cut. A checkpoint ID alone is insufficient when dynamic changes exist.
 Initial mutable design: one coordinated writer, canonical lock order, bounded read operations under a gate or verified revision vector; no long-lived MVCC claim. A request reads one committed revision or retries/fails explicitly. Materialize page under the validated read scope; no lazy cursor escapes mutable streams.
 Prepared token binds all dependencies, including query parameters and externally supplied visibility version. Initially invalidate on any participating table's mutation (conservative). No page from old ordering may hydrate current payload at another revision. Unrelated-table changes need not invalidate if dependency closure is complete. Across requests, stale token -> explicit refresh required. Future pinned snapshots require retained versions and proven isolation.

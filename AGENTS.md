@@ -82,6 +82,7 @@ Important compatibility rule:
 - [P2/D2 typed index checkpoints](docs/INDEX_QUERY_CHECKPOINT.md): explicit disk persistence, validation and append-tail replay.
 - [D1/D2 replacement](docs/INDEX_DYNAMIC_REPLACE.md): live version replacement, removed ranks and versioned checkpoint replay.
 - [D1/D2 deletion](docs/INDEX_DYNAMIC_DELETE.md): explicit opt-in tombstones, reinsertion and replay.
+- [D3 coordinated batches](docs/INDEX_COORDINATED_BATCH.md): managed roots, redo recovery and committed revisions.
 
 ## Benchmarks and generated artifacts
 

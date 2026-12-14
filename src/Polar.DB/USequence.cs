@@ -117,6 +117,13 @@ namespace Polar.Universal
             if (uindexes != null) foreach (var ui in uindexes) ui.Clear();
         }
 
+        internal void FlushDurableData()
+        {
+            sequence.Flush();
+            if (sequence.Media is FileStream file) file.Flush(true);
+            else throw new InvalidOperationException("Durable batch requires a file-backed sequence.");
+        }
+
         public void Flush()
         {
             sequence.Flush();

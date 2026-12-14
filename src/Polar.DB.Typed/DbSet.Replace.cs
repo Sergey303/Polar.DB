@@ -6,6 +6,7 @@ public sealed partial class DbSet<T>
     public void Replace(T value)
     {
         ThrowIfDisposed();
+        EnsureStandaloneWrite();
         object record = _scheme.ToRecord(value);
         var key = _scheme.GetRecordKey(record);
         _gate.Write(() =>

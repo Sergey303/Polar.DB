@@ -19,6 +19,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     private readonly ActiveSequenceOwner _owner;
     private readonly IExternalKeyIndexFactory<T> _externalKeyIndexFactory;
     private bool _disposed;
+    private readonly bool _coordinated;
     private int _liveCount;
     private bool _hasVersionChangesSinceOpen;
 
@@ -28,14 +29,23 @@ public sealed partial class DbSet<T> : IDbSet<T>
     }
 
     public DbSet(string rootPath, Action<DbSetOptions<T>> configure)
-    {
-        if (string.IsNullOrWhiteSpace(rootPath))
-            throw new ArgumentException("Root path is required.", nameof(rootPath));
-        if (configure == null) throw new ArgumentNullException(nameof(configure));
+        : this(rootPath, ConfigureOptions(configure), coordinated: false) { }
 
+    private static DbSetOptions<T> ConfigureOptions(Action<DbSetOptions<T>> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
         var options = new DbSetOptions<T>();
         configure(options);
+        return options;
+    }
 
+    internal DbSet(string rootPath, DbSetOptions<T> options, bool coordinated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
+        if (!coordinated && File.Exists(Path.Combine(rootPath, CoordinatedDatabase.MarkerName)))
+            throw new InvalidOperationException("Open managed tables through CoordinatedDatabase.");
+
+        _coordinated = coordinated;
         _scheme = SchemeBuilder.Build(options);
         ConfigureQueryIndexes(options);
         _tablePath = Path.Combine(rootPath, _scheme.StorageName);
@@ -79,6 +89,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     public void Append(T value)
     {
         ThrowIfDisposed();
+        EnsureStandaloneWrite();
         object record = _scheme.ToRecord(value);
         IComparable key = _scheme.GetRecordKey(record);
         AppendRecords(new[] { new PendingRecord(record, key) });
@@ -87,6 +98,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     public void AddRange(IEnumerable<T> values)
     {
         ThrowIfDisposed();
+        EnsureStandaloneWrite();
         if (values == null) throw new ArgumentNullException(nameof(values));
 
         PendingRecord[] records = values
@@ -258,6 +270,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     {
         BuildPrimaryKeyMap();
         _externalKeyIndexes.RebuildExisting();
+        foreach (var index in _queryIndexes.Values) index.Clear();
     }
 
     private USequence OpenSequence(string tablePath)
@@ -280,6 +293,11 @@ public sealed partial class DbSet<T> : IDbSet<T>
         _scheme.ConfigurePrimaryKey(sequence);
         sequence.Refresh();
         return sequence;
+    }
+
+    private void EnsureStandaloneWrite()
+    {
+        if (_coordinated) throw new InvalidOperationException("Managed table mutations require a coordinated batch.");
     }
 
     private void ThrowIfDisposed()
