@@ -9,6 +9,15 @@ public sealed class DbSetOptions<T>
 
     private readonly HashSet<string> _externalKeyNames = new(StringComparer.Ordinal);
 
+    internal bool TombstonesEnabled { get; private set; }
+
+    /// <summary>Opt into the explicit deletion-marker layout for a new table.</summary>
+    public DbSetOptions<T> EnableDeletion()
+    {
+        TombstonesEnabled = true;
+        return this;
+    }
+
     internal string? StorageNameValue { get; private set; }
     internal LambdaExpression? KeySelectorValue { get; private set; }
     internal IReadOnlyCollection<string> ExternalKeyNames => _externalKeyNames;

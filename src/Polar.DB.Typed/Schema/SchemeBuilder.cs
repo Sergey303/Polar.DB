@@ -50,7 +50,7 @@ internal static class SchemeBuilder
             .Select(field => new NamedType(field.Name, field.PolarType))
             .ToArray());
 
-        return new Scheme<T>(storageName, polarRecordType, fields, keyField, externalKeyNames, constructor);
+        return new Scheme<T>(storageName, polarRecordType, fields, keyField, externalKeyNames, constructor, options.TombstonesEnabled);
     }
 
     internal static string DefaultStorageName(Type type)

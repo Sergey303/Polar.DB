@@ -17,7 +17,7 @@ public sealed partial class DbSet<T>
             ValidateQueryKeys(record);
 
             QueryRevision++;
-            _hasReplacementsSinceOpen = true;
+            _hasVersionChangesSinceOpen = true;
             try
             {
                 _owner.AppendElement(record);

@@ -128,6 +128,7 @@ public sealed class ExternalKeyIndex<T> : IExternalKeyIndex<T>
 
         _dynamic.RemoveAll(entry => Equals(entry.Primary, primary));
 
+        if (_sequence.IsEmpty(element)) return;
         foreach (T key in GetKeys(element))
             _dynamic.Add(new ExternalKeyIndexEntry<T>(primary, key, offset, revision));
     }

@@ -81,6 +81,7 @@ Important compatibility rule:
 - [P1 cross-table query implementation](docs/INDEX_CROSS_TABLE_QUERY.md): key projection, semi/anti-joins and revision checks.
 - [P2/D2 typed index checkpoints](docs/INDEX_QUERY_CHECKPOINT.md): explicit disk persistence, validation and append-tail replay.
 - [D1/D2 replacement](docs/INDEX_DYNAMIC_REPLACE.md): live version replacement, removed ranks and versioned checkpoint replay.
+- [D1/D2 deletion](docs/INDEX_DYNAMIC_DELETE.md): explicit opt-in tombstones, reinsertion and replay.
 
 ## Benchmarks and generated artifacts
 

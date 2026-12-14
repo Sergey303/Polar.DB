@@ -16,14 +16,38 @@ internal sealed class Scheme<T>
         IReadOnlyList<FieldScheme> fields,
         FieldScheme keyField,
         IReadOnlyCollection<string> externalKeyNames,
-        ConstructorInfo constructor)
+        ConstructorInfo constructor, bool tombstonesEnabled = false)
     {
         StorageName = storageName;
         RecordType = recordType;
+        TombstonesEnabled = tombstonesEnabled;
         Fields = fields;
         _keyField = keyField;
         _externalKeyNames = new HashSet<string>(externalKeyNames, StringComparer.Ordinal);
         _constructor = constructor;
+        if (TombstonesEnabled) RebuildPhysicalRecordType();
+    }
+
+    internal const string TombstoneField = "$polar_deleted_v1";
+    public bool TombstonesEnabled { get; }
+
+    private void RebuildPhysicalRecordType()
+    {
+        var fields = Fields.Select(f => new NamedType(f.Name, f.PolarType));
+        if (TombstonesEnabled)
+            fields = fields.Append(new NamedType(TombstoneField, new PType(PTypeEnumeration.boolean)));
+        RecordType = new PTypeRecord(fields.ToArray());
+    }
+
+    public bool IsDeleted(object record) =>
+        TombstonesEnabled && (bool)((object[])record)[Fields.Count];
+
+    public object CreateTombstone(object previous)
+    {
+        if (!TombstonesEnabled) throw new NotSupportedException("Deletion requires EnableDeletion on a new table.");
+        var record = (object[])((object[])previous).Clone();
+        record[Fields.Count] = true;
+        return record;
     }
 
     public string StorageName { get; }
@@ -43,14 +67,16 @@ internal sealed class Scheme<T>
 
     public object ToRecord(T value)
     {
-        object[] record = new object[Fields.Count];
+        object[] record = new object[Fields.Count + (TombstonesEnabled ? 1 : 0)];
         foreach (FieldScheme field in Fields)
             record[field.Index] = field.ToStorageValue(field.Property.GetValue(value))!;
+        if (TombstonesEnabled) record[Fields.Count] = false;
         return record;
     }
 
     public T FromRecord(object record)
     {
+        if (IsDeleted(record)) throw new InvalidOperationException("Cannot hydrate a deleted record.");
         object[] fields = (object[])record;
         object?[] args = new object?[Fields.Count];
         foreach (FieldScheme field in Fields)
@@ -130,7 +156,10 @@ internal sealed class Scheme<T>
             item.ClrType.FullName ?? item.ClrType.Name,
             item.PolarType.Vid.ToString(),
             item.Index,
-            item.Index == _keyField.Index)).ToArray());
+            item.Index == _keyField.Index)).Concat(TombstonesEnabled
+            ? new[] { new SchemeFieldSnapshot(TombstoneField, typeof(bool).FullName!,
+                PTypeEnumeration.boolean.ToString(), Fields.Count, false) }
+            : Array.Empty<SchemeFieldSnapshot>()).ToArray());
 
     public void SaveOrValidate(string tablePath)
     {
@@ -141,6 +170,11 @@ internal sealed class Scheme<T>
 
         if (!File.Exists(schemaPath))
         {
+            if (TombstonesEnabled && File.Exists(Path.Combine(tablePath, "data-00.bin")) &&
+                new FileInfo(Path.Combine(tablePath, "data-00.bin")).Length > 0)
+                throw new SchemeCompatibilityException(tablePath, schemaPath,
+                    "Cannot infer a deletion-enabled layout for existing data without its schema.");
+
             NativeGuidDataFileValidator.Validate(RecordType, Fields, tablePath, schemaPath);
             GuidStorageIdentity.Ensure(tablePath, schemaPath, current, RecordType, Fields);
             SchemaJsonFile.WriteAtomic(schemaPath, currentJson);
@@ -174,7 +208,7 @@ internal sealed class Scheme<T>
 
     private void ApplyStoredStorageCompatibility(SchemeSnapshot stored)
     {
-        if (stored.Fields.Count != Fields.Count)
+        if (stored.Fields.Count != Fields.Count + (TombstonesEnabled ? 1 : 0))
             return;
 
         bool changed = false;
@@ -200,9 +234,7 @@ internal sealed class Scheme<T>
 
         if (changed)
         {
-            RecordType = new PTypeRecord(Fields
-                .Select(field => new NamedType(field.Name, field.PolarType))
-                .ToArray());
+            RebuildPhysicalRecordType();
         }
     }
 

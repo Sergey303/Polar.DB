@@ -72,11 +72,13 @@ public sealed partial class DbSet<T>
         string checkpointName = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(name))) + ".qidx";
         var fingerprint = QueryCheckpointCodec.Definition(name,
-            _scheme.Fields.Select(f => (f.Name, f.ClrType, (int)f.PolarType.Vid)),
+            _scheme.Fields.Select(f => (f.Name, f.ClrType, (int)f.PolarType.Vid)).Concat(
+                _scheme.TombstonesEnabled ? new[] { (Scheme<T>.TombstoneField, typeof(bool), (int)PTypeEnumeration.boolean) }
+                    : Array.Empty<(string, Type, int)>()),
             definition.Select(f => (f.Name, f.Descending)));
         index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
             Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray()));
-        if (_hasReplacementsSinceOpen) index.Build();
+        if (_hasVersionChangesSinceOpen) index.Build();
         else index.Open(_liveCount);
         _queryIndexes.Add(name, index);
         UpdateActiveExternalKeyIndexes();

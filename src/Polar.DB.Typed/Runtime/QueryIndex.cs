@@ -117,7 +117,7 @@ internal sealed partial class QueryIndex : IUIndex
 
     public void OnAppendElement(object element, long offset)
     {
-        if (!_built) return;
+        if (!_built || _source.IsEmpty(element)) return;
         _delta.Add(offset, MakeEntry(element, offset));
         _snapshot = null;
     }

@@ -1,7 +1,7 @@
 # D1/D2 increment: replacement of typed rows
 
 Implemented target increment of [dynamic index contract](INDEX_DYNAMIC_CONTRACT.md).
-Scope: single-table logical replacement; no deletion marker, multi-table batch journal, or crash-atomic transactions.
+Scope of this historical increment: single-table logical replacement. Explicit opt-in deletion is now described in [deletion increment](INDEX_DYNAMIC_DELETE.md); coordinated batch durability remains open.
 
 ## Public contract
 
@@ -21,7 +21,7 @@ Explicit checkpoint consolidates current live entries, preserving historical dat
 ## Failure boundaries and remaining work
 
 Existing append recovery rebuilds primary/secondary indexes after an attempted append fails; the original operation may already have changed physical data. No committed batch protocol, power-loss guarantee, concurrent independent writer support or atomic FOG integration is asserted.
-Deletion needs an explicit, schema-versioned tombstone representation; no reserved key, empty string or numeric sentinel will be introduced implicitly. A future delete/reinsert path must integrate primary live counts, external indexes, sparse removal, persistent replay and old-reader compatibility before release.
+The [deletion increment](INDEX_DYNAMIC_DELETE.md) provides an opt-in schema-versioned marker for new tables, with reinsertion and index replay. Legacy layout migration remains separate.
 
 ## Verification
 

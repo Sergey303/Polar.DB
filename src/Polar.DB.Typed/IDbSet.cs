@@ -11,6 +11,8 @@ public interface IDbSet<T> : IDisposable
 
     void AddRange(IEnumerable<T> values);
 
+    bool Delete(IComparable key) => throw new NotSupportedException("This table does not support deletion.");
+
     void Replace(T value) => throw new NotSupportedException("This table does not support replacement.");
 
     T GetByKey(IComparable key);

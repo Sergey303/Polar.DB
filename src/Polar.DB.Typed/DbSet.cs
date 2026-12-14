@@ -20,7 +20,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     private readonly IExternalKeyIndexFactory<T> _externalKeyIndexFactory;
     private bool _disposed;
     private int _liveCount;
-    private bool _hasReplacementsSinceOpen;
+    private bool _hasVersionChangesSinceOpen;
 
     public DbSet(string rootPath)
         : this(rootPath, _ => { })
@@ -275,7 +275,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
             _scheme.RecordType,
             Path.Combine(tablePath, "state.bin"),
             StreamGen,
-            _ => false);
+            _scheme.IsDeleted);
 
         _scheme.ConfigurePrimaryKey(sequence);
         sequence.Refresh();
