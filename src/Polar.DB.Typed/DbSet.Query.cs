@@ -76,7 +76,7 @@ public sealed partial class DbSet<T>
         if (_queryDefinitions.Count != 0)
         {
             var snapshot = QueryIndexByName(_queryDefinitions.Keys.First()).Snapshot();
-            return new OffsetSelection(snapshot, 0, snapshot.Entries.Length);
+            return new OffsetSelection(snapshot, 0, snapshot.Count);
         }
         var offsets = new List<long>();
         _owner.Active.Scan((offset, _) => { offsets.Add(offset); return true; });
@@ -100,8 +100,9 @@ public sealed partial class DbSet<T>
         if (offset >= selection.Count || limit == 0) return Array.Empty<T>();
         int count = (int)Math.Min(limit, selection.Count - offset);
         var result = new T[count];
-        for (int i = 0; i < count; i++)
-            result[i] = _scheme.FromRecord(_owner.Active.GetByOffset(selection.At((int)offset + i)));
+        int i = 0;
+        foreach (long rowOffset in selection.Offsets((int)offset, count))
+            result[i++] = _scheme.FromRecord(_owner.Active.GetByOffset(rowOffset));
         return result;
     }
 }

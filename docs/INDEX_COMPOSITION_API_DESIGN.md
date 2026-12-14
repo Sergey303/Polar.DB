@@ -113,8 +113,9 @@ Do not pretend sorting triples is equivalent to sorting resources.
 
 Implemented: named scalar/compound field indexes; equality/prefix/range/IN;
 AND/OR/EXCEPT; order, count, page/total, Prepare and Explain. Current indexes
-store key+offset arrays in RAM, lazy-build on first use and merge append deltas
-on next read. They are rebuilt after reopen, not persisted; the old external-key
+store key+offset arrays in RAM and lazy-build on first use. Append deltas are
+kept separately and sparse rank corrections are prepared on next read. See
+[dynamic contract](INDEX_DYNAMIC_CONTRACT.md) and [D1 append implementation](INDEX_DYNAMIC_APPEND.md). They are rebuilt after reopen, not persisted; the old external-key
 indexes and UIndex storage are unchanged. Strings use ordinal comparison,
 non-null supported scalar fields, ascending/descending, one key per row.
 Execution is serialized under the DbSet write gate for lazy index publication.

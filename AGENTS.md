@@ -77,6 +77,7 @@ Important compatibility rule:
 - [Gallery integration example](docs/INDEX_GALLERY_EXAMPLE.md)
 - [Indexed query contract v1](docs/INDEX_QUERY_CONTRACT.md) and [implementation gates](docs/INDEX_QUERY_ACCEPTANCE.md)
 - [Dynamic index contract](docs/INDEX_DYNAMIC_CONTRACT.md): committed revisions, sparse deltas, recovery and compaction.
+- [D1 append-only implementation](docs/INDEX_DYNAMIC_APPEND.md): sparse typed index mechanics, tests and benchmark command.
 
 ## Benchmarks and generated artifacts
 

@@ -10,7 +10,9 @@ internal sealed partial class QueryIndex : IUIndex
     private readonly FieldScheme[] _fields;
     private readonly bool[] _descending;
     private readonly List<IndexEntry> _delta = new();
-    private IndexSnapshot _snapshot = new(Array.Empty<IndexEntry>());
+    private IndexEntry[] _static = Array.Empty<IndexEntry>();
+    private IndexSnapshot? _snapshot;
+    private long _staticBuilds, _deltaPreparations;
     private bool _built;
 
     internal QueryIndex(USequence source, FieldScheme[] fields, bool[] descending)
@@ -43,18 +45,20 @@ internal sealed partial class QueryIndex : IUIndex
     internal IndexSnapshot Snapshot()
     {
         if (!_built) Build();
-        if (_delta.Count == 0) return _snapshot;
-        _delta.Sort(Compare);
-        var merged = new IndexEntry[checked(_snapshot.Entries.Length + _delta.Count)];
-        int a = 0, b = 0, n = 0;
-        while (a < _snapshot.Entries.Length && b < _delta.Count)
-            merged[n++] = Compare(_snapshot.Entries[a], _delta[b]) <= 0
-                ? _snapshot.Entries[a++] : _delta[b++];
-        while (a < _snapshot.Entries.Length) merged[n++] = _snapshot.Entries[a++];
-        while (b < _delta.Count) merged[n++] = _delta[b++];
-        _snapshot = new IndexSnapshot(merged);
-        _delta.Clear();
+        if (_snapshot != null) return _snapshot;
+        var delta = _delta.ToArray();
+        Array.Sort(delta, Compare);
+        _snapshot = new IndexSnapshot(_static, delta, Compare, ReadEntry);
+        _deltaPreparations++;
         return _snapshot;
+    }
+
+    private IndexEntry ReadEntry(long offset) => MakeEntry(_source.GetByOffset(offset), offset);
+
+    internal IndexStorageDiagnostics Diagnostics()
+    {
+        var snapshot = Snapshot();
+        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations);
     }
 
     internal OffsetSelection Equal(IComparable[] prefix)
@@ -86,16 +90,13 @@ internal sealed partial class QueryIndex : IUIndex
 
     private int Bound(IndexSnapshot snapshot, IComparable[] prefix, bool upper)
     {
-        int left = 0, right = snapshot.Entries.Length;
-        while (left < right)
+        return snapshot.Bound(entry =>
         {
-            int mid = left + (right - left) / 2, c = 0;
+            int c = 0;
             for (int j = 0; j < prefix.Length && c == 0; j++)
-                c = CompareField(snapshot.Entries[mid].Key[j], prefix[j], j);
-            if (c < 0 || (upper && c == 0)) left = mid + 1;
-            else right = mid;
-        }
-        return left;
+                c = CompareField(entry.Key[j], prefix[j], j);
+            return c;
+        }, upper);
     }
 
     public void Build()
@@ -103,17 +104,21 @@ internal sealed partial class QueryIndex : IUIndex
         var entries = new List<IndexEntry>();
         _source.Scan((offset, record) => { entries.Add(MakeEntry(record, offset)); return true; });
         entries.Sort(Compare);
-        _snapshot = new IndexSnapshot(entries.ToArray());
+        _static = entries.ToArray();
+        _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry);
+        _staticBuilds++;
         _delta.Clear();
         _built = true;
     }
 
     public void OnAppendElement(object element, long offset)
     {
-        if (_built) _delta.Add(MakeEntry(element, offset));
+        if (!_built) return;
+        _delta.Add(MakeEntry(element, offset));
+        _snapshot = null;
     }
 
-    public void Clear() { _snapshot = new(Array.Empty<IndexEntry>()); _delta.Clear(); _built = false; }
+    public void Clear() { _snapshot = null; _static = Array.Empty<IndexEntry>(); _delta.Clear(); _built = false; }
     public void Refresh() => Clear();
     public void Flush() { }
     public void Close() => Clear();

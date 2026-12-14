@@ -79,7 +79,7 @@ public sealed class IndexSelection<T>
     internal OffsetSelection Ordered()
     {
         var order = _order == null ? null : _table.QueryIndexByName(_order).Snapshot();
-        if (_plan == null && order != null) return new OffsetSelection(order, 0, order.Entries.Length);
+        if (_plan == null && order != null) return new OffsetSelection(order, 0, order.Count);
         return Evaluate().Order(order);
     }
 

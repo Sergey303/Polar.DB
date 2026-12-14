@@ -2,21 +2,6 @@ namespace Polar.DB.Typed.Runtime;
 
 internal sealed record IndexEntry(IComparable[] Key, long Offset);
 
-internal sealed class IndexSnapshot(IndexEntry[] entries)
-{
-    internal IndexEntry[] Entries { get; } = entries;
-    private Dictionary<long, int>? _ranks;
-    internal int Rank(long offset)
-    {
-        if (_ranks == null)
-        {
-            _ranks = new Dictionary<long, int>(Entries.Length);
-            for (int i = 0; i < Entries.Length; i++) _ranks.Add(Entries[i].Offset, i);
-        }
-        return _ranks[offset];
-    }
-}
-
 // A contiguous index range is represented without copying any offsets.
 internal sealed class OffsetSelection
 {
@@ -41,10 +26,19 @@ internal sealed class OffsetSelection
         Count = offsets.Length;
     }
 
-    internal long At(int index) => Snapshot == null ? _offsets![index] : Snapshot.Entries[_start + index].Offset;
-    internal IEnumerable<long> Offsets()
+    internal long At(int index) => Snapshot == null ? _offsets![index] : Snapshot.At(_start + index).Offset;
+    internal IEnumerable<long> Offsets() => Offsets(0, Count);
+
+    internal IEnumerable<long> Offsets(int start, int count)
     {
-        for (int i = 0; i < Count; i++) yield return At(i);
+        if (Snapshot != null)
+        {
+            foreach (long offset in Snapshot.Offsets(_start + start, count)) yield return offset;
+        }
+        else
+        {
+            for (int i = 0; i < count; i++) yield return _offsets![start + i];
+        }
     }
 
     internal OffsetSelection Intersect(OffsetSelection other)
@@ -57,6 +51,15 @@ internal sealed class OffsetSelection
 
         var smaller = Count <= other.Count ? this : other;
         var larger = Count <= other.Count ? other : this;
+        // For a very sparse selection, probe the contiguous larger range by rank
+        // rather than scanning all its static and dynamic entries.
+        if (larger.Snapshot is { } snapshot && PreferRankProbes(smaller.Count, larger.Count))
+        {
+            var matched = smaller.Offsets().Select(offset => (Offset: offset, Rank: snapshot.Rank(offset)))
+                .Where(item => item.Rank >= larger._start && item.Rank - larger._start < larger.Count)
+                .OrderBy(item => item.Rank).Select(item => item.Offset).ToArray();
+            return new OffsetSelection(matched, snapshot);
+        }
         var set = smaller.Offsets().ToHashSet();
         return new OffsetSelection(larger.Offsets().Where(set.Contains).ToArray(), larger.OrderSnapshot);
     }
@@ -67,12 +70,26 @@ internal sealed class OffsetSelection
     internal OffsetSelection Except(OffsetSelection other) =>
         new(Offsets().Except(other.Offsets()).ToArray(), OrderSnapshot);
 
+    // Conservative initial heuristic: a rank probe reads a row and searches keys.
+    private static bool PreferRankProbes(int candidates, int scanCount) =>
+        (long)candidates * 64 <= scanCount;
+
     internal OffsetSelection Order(IndexSnapshot? order)
     {
         if (order != null && ReferenceEquals(OrderSnapshot, order)) return this;
+        if (order != null && !PreferRankProbes(Count, order.Count))
+        {
+            // Dense selections are cheaper as a key-only ordered membership scan.
+            var membership = Offsets().ToHashSet();
+            return new OffsetSelection(order.Offsets(0, order.Count).Where(membership.Contains).ToArray(), order);
+        }
         long[] offsets = Offsets().ToArray();
         if (order == null) Array.Sort(offsets);
-        else Array.Sort(offsets, (a, b) => order.Rank(a).CompareTo(order.Rank(b)));
+        else
+        {
+            int[] ranks = offsets.Select(order.Rank).ToArray();
+            Array.Sort(ranks, offsets);
+        }
         return new OffsetSelection(offsets, order);
     }
 }

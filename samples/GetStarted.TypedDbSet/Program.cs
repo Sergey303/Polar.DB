@@ -6,6 +6,11 @@ internal static partial class Program
 {
     public static void Main(string[] args)
     {
+        if (args.Contains("--sparse-delta", StringComparer.Ordinal))
+        {
+            RunSparseDelta();
+            return;
+        }
         if (args.Contains("--gallery", StringComparer.Ordinal))
         {
             Section.Run("Indexed person and organization galleries", RunPhotoReflectionPaging);

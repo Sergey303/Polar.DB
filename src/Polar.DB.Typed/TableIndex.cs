@@ -9,6 +9,9 @@ public sealed class TableIndex<T>
     private readonly DbSet<T> _table;
     private readonly string _name;
     internal TableIndex(DbSet<T> table, string name) { _table = table; _name = name; }
+    /// <summary>Consolidate this process-local index explicitly; does not rewrite data.</summary>
+    public void Rebuild() => _table.ExecuteQuery(() => { _table.QueryIndexByName(_name).Build(); return true; });
+    public IndexStorageDiagnostics Diagnostics() => _table.ExecuteQuery(() => _table.QueryIndexByName(_name).Diagnostics());
     public IndexSelection<T> All() => _table.Query().OrderByIndex(_name);
     public IndexSelection<T> Equal(params IComparable[] prefix) => All().EqualPrefix(_name, prefix);
     public IndexSelection<T> In<TKey>(IEnumerable<TKey> values) where TKey : IComparable
@@ -51,3 +54,6 @@ public sealed class IndexOrGroup<T>
     public IndexOrGroup<T> Between<TKey>(Expression<Func<T, TKey>> field, TKey low, TKey high)
         where TKey : IComparable<TKey>, IComparable => Add(_table.Query().Between(field, low, high));
 }
+
+/// <summary>Process-local static/dynamic index preparation counters.</summary>
+public sealed record IndexStorageDiagnostics(int StaticRows, int DynamicRows, long StaticBuilds, long DeltaPreparations);
