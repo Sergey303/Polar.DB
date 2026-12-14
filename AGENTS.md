@@ -75,6 +75,7 @@ Important compatibility rule:
 - [Workload catalog and research plan](docs/INDEX_WORKLOAD_CATALOG.md)
 - [Typed index composition API](docs/INDEX_COMPOSITION_API_DESIGN.md)
 - [Gallery integration example](docs/INDEX_GALLERY_EXAMPLE.md)
+- [Indexed query contract v1](docs/INDEX_QUERY_CONTRACT.md) and [implementation gates](docs/INDEX_QUERY_ACCEPTANCE.md)
 
 ## Benchmarks and generated artifacts
 

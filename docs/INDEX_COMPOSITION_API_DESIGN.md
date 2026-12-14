@@ -1,6 +1,7 @@
 # Index composition API: initial implementation and future design
 
 Status: initial typed implementation; remaining research is explicitly deferred.
+Target semantics and acceptance criteria: [indexed query contract v1](INDEX_QUERY_CONTRACT.md) and [implementation gates](INDEX_QUERY_ACCEPTANCE.md).
 See [workload catalog](INDEX_WORKLOAD_CATALOG.md) and [gallery example](INDEX_GALLERY_EXAMPLE.md). Preserve existing low-level Polar.Universal API and
 typed UseKey/UseExternalKey/Find semantics. Do not implement SQL or IQueryable yet.
 
