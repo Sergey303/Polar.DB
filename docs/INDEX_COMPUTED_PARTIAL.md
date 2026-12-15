@@ -38,3 +38,7 @@ Checkpoint v2 already separates physical source row count from index posting cou
 ## Verification
 
 TypedComputedIndexTests and TypedComputedIndexMutationTests: exact numeric ordering, open and descending compound ranges, covering key reads, all four membership transitions, deletion, tail replay and empty partial checkpoints, independent predicate and key version invalidation, partial-only full-table universe, invalid key prevalidation, sparse intersection and 100 replacements among 100,000 rows without static rebuild, and coordinated batch interruption/recovery. All 429 Polar.DB tests passed. No changes to Polar.Factograph in this increment; the next consumer can define ontology-versioned calendar/text/enum projections without duplicating source rows.
+
+## Aligned covering key pages
+
+`selection.PageIndexKeys(indexName, offset, limit, keyNames)` returns the exact count and aligned tuples from one contiguous named index range, preserving duplicates and requested column order. It does not decode source rows or evaluate computed functions during extraction. A noncontiguous selection or unknown key is rejected, not silently scanned. Lazy index opening can still require checkpoint verification or rebuild.

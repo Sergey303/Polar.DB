@@ -39,6 +39,12 @@ public sealed class TypedComputedIndexTests
             var keys=index.Equal("n").ProjectIndexKeysWithDiagnostics<long>("number","number");
             Assert.Equal(new long[]{-5,200,1000},keys.Keys);
             Assert.Equal(4L,keys.IndexKeyReads);Assert.Equal(0L,keys.RawRowReads);
+            var tuples=index.Equal("n").PageIndexKeys("number",1,2,"Id","number");
+            Assert.Equal(4L,tuples.Total);
+            Assert.Equal(new IComparable[]{2,200L},tuples.Items[0]);
+            Assert.Equal(new IComparable[]{5,200L},tuples.Items[1]);
+            Assert.Empty(index.Equal("n").PageIndexKeys("number",4,1,"Id").Items);
+
             var selected=index.All().Intersect(db.Index("id").In(new[]{1,3,5}));
             Assert.Equal(new long[]{200,1000},selected.ProjectIndexKeys<long>("number","number").Order());
             Assert.Throws<InvalidOperationException>(()=>db.Query().ProjectIndexKeys<long>("number","number"));

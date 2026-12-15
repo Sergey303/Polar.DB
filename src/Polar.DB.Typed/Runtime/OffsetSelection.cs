@@ -48,6 +48,15 @@ internal sealed class OffsetSelection
         return position < 0 ? null : snapshot.Entries(_start, Count).Select(entry => (entry.Offset, entry.Key[position]));
     }
 
+    internal IReadOnlyList<IReadOnlyList<IComparable>> KeyPage(int[] positions, long offset, int limit)
+    {
+        if (Snapshot == null) throw new InvalidOperationException("Contiguous index range required.");
+        if (offset >= Count || limit == 0) return Array.Empty<IReadOnlyList<IComparable>>();
+        int count = (int)Math.Min(limit, Count - offset);
+        return Snapshot.Entries(_start + (int)offset, count)
+            .Select(entry => (IReadOnlyList<IComparable>)positions.Select(p => entry.Key[p]).ToArray()).ToArray();
+    }
+
     internal OffsetSelection Intersect(OffsetSelection other)
     {
         if (Snapshot != null && ReferenceEquals(Snapshot, other.Snapshot))
