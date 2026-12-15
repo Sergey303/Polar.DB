@@ -41,6 +41,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 return null;
             var entries = diskBacked ? null : new IndexEntry[(int)rows];
             var directory = diskBacked ? new List<long>() : null;
+            var fences = diskBacked ? new List<IndexEntry>() : null;
             var offsets = new HashSet<long>();
             var removed = new List<long>();
             IndexEntry? previous = null;
@@ -50,13 +51,14 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 var entry = DiskIndexEntries.ReadEntry(reader, keyTypes);
                 if (entry.Offset < 8 || entry.Offset >= checkpointTail || !offsets.Add(entry.Offset)) return null;
                 if (previous != null && compare(previous, entry) >= 0) return null;
+                if (fences != null && i % DiskIndexEntries.BlockSize == 0) fences.Add(entry);
                 if (stale.Contains(entry.Offset)) removed.Add(i);
                 previous = entry;
                 if (entries != null) entries[i] = entry;
             }
             if (file.Position != payloadEnd) return null;
             if (entries != null) return new(entries, checkpointTail, physical, removed.ToArray());
-            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, directory!.ToArray());
+            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, directory!.ToArray(), fences!.ToArray());
             transferred = true;
             return new(backing, checkpointTail, physical, removed.ToArray());
         }
@@ -74,6 +76,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
     {
         var entries = diskBacked ? null : source.ToArray();
         var directory = diskBacked ? new List<long>() : null;
+        var fences = diskBacked ? new List<IndexEntry>() : null;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -86,7 +89,11 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 int i = 0;
                 foreach (var entry in entries ?? source)
                 {
-                    if (directory != null && i % DiskIndexEntries.BlockSize == 0) directory.Add(file.Position);
+                    if (directory != null && i % DiskIndexEntries.BlockSize == 0)
+                    {
+                        directory.Add(file.Position);
+                        fences!.Add(entry);
+                    }
                     i++;
                     writer.Write(entry.Offset);
                     foreach (var key in entry.Key) QueryCheckpointCodec.WriteKey(writer, key);
@@ -100,7 +107,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             File.Move(temporary, path, overwrite: true);
             if (entries != null) return entries;
             var handle = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            try { return new DiskIndexEntries(handle, keyTypes, count, directory!.ToArray()); }
+            try { return new DiskIndexEntries(handle, keyTypes, count, directory!.ToArray(), fences!.ToArray()); }
             catch { handle.Dispose(); throw; }
         }
         finally

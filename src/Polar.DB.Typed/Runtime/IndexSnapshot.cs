@@ -47,8 +47,9 @@ internal sealed class IndexSnapshot
         return checked(end - removedBefore + Bound(_delta, compare, upper));
     }
 
-    private static int Bound(IReadOnlyList<IndexEntry> entries, Func<IndexEntry, int> compare, bool upper)
+    internal static int Bound(IReadOnlyList<IndexEntry> entries, Func<IndexEntry, int> compare, bool upper)
     {
+        if (entries is DiskIndexEntries disk) return disk.Bound(compare, upper);
         int left = 0, right = entries.Count;
         while (left < right)
         {

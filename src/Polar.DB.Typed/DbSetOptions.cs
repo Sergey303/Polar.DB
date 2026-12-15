@@ -11,11 +11,20 @@ public sealed class DbSetOptions<T>
     private readonly HashSet<string> _externalKeyNames = new(StringComparer.Ordinal);
 
     internal bool DiskBackedQueryIndexes { get; private set; }
+    internal HashSet<string> DiskBackedQueryIndexNames { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Keep checkpoint keys on disk, with bounded decoded block caching.</summary>
     public DbSetOptions<T> UseDiskBackedQueryIndexes()
     {
         DiskBackedQueryIndexes = true;
+        return this;
+    }
+
+    /// <summary>Keep a particular named query index on disk after checkpoint.</summary>
+    public DbSetOptions<T> UseDiskBackedQueryIndex(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        DiskBackedQueryIndexNames.Add(name);
         return this;
     }
 

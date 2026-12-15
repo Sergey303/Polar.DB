@@ -156,13 +156,7 @@ internal sealed partial class QueryIndex : IUIndex
         if (!_delta.Remove(oldOffset))
         {
             if (MakeEntry(oldRecord, oldOffset) is not { } entry) return;
-            int low = 0, high = _static.Count;
-            while (low < high)
-            {
-                int mid = low + (high - low) / 2;
-                if (Compare(_static[mid], entry) < 0) low = mid + 1;
-                else high = mid;
-            }
+            int low = IndexSnapshot.Bound(_static, candidate => Compare(candidate, entry), false);
             int rank = low < _static.Count && Compare(_static[low], entry) == 0 ? low : -1;
             if (rank < 0 || !_removed.Add(rank))
                 throw new InvalidOperationException("Previous live version missing from query index.");

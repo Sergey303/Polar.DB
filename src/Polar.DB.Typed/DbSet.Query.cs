@@ -12,6 +12,7 @@ public sealed partial class DbSet<T>
     private readonly List<Func<object, IComparable[]?>> _extendedReaders = new();
     private readonly Dictionary<string, QueryIndex> _queryIndexes = new(StringComparer.Ordinal);
     private bool _diskBackedQueryIndexes;
+    private readonly HashSet<string> _diskBackedQueryIndexNames = new(StringComparer.Ordinal);
     private FieldScheme[] _queryKeyFields = Array.Empty<FieldScheme>();
     internal QueryDependency QueryDependency { get; }
     internal long QueryRevision { get; private set; }
@@ -19,6 +20,11 @@ public sealed partial class DbSet<T>
     private void ConfigureQueryIndexes(DbSetOptions<T> options)
     {
         _diskBackedQueryIndexes = options.DiskBackedQueryIndexes;
+        foreach (string name in options.DiskBackedQueryIndexNames)
+        {
+            if (!options.QueryIndexes.ContainsKey(name)) throw new ArgumentException($"Unknown disk-backed query index '{name}'.");
+            _diskBackedQueryIndexNames.Add(name);
+        }
         foreach (var pair in options.QueryPredicates) _queryPredicates.Add(pair.Key, pair.Value);
         foreach (var pair in options.QueryIndexes)
         {
@@ -120,7 +126,7 @@ public sealed partial class DbSet<T>
         if (IsPartialIndex(name) || definition.Any(f => f.Compute != null))
             fingerprint = QueryCheckpointCodec.ExtendedDefinition(fingerprint, _queryPredicates.GetValueOrDefault(name)?.Version, definition);
         index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
-            Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray(), _diskBackedQueryIndexes));
+            Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray(), _diskBackedQueryIndexes || _diskBackedQueryIndexNames.Contains(name)));
         if (_hasVersionChangesSinceOpen) index.Build();
         else index.Open(_liveCount);
         _queryIndexes.Add(name, index);
