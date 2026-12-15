@@ -10,6 +10,15 @@ public sealed class DbSetOptions<T>
 
     private readonly HashSet<string> _externalKeyNames = new(StringComparer.Ordinal);
 
+    internal bool DiskBackedQueryIndexes { get; private set; }
+
+    /// <summary>Keep checkpoint keys on disk, with bounded decoded block caching.</summary>
+    public DbSetOptions<T> UseDiskBackedQueryIndexes()
+    {
+        DiskBackedQueryIndexes = true;
+        return this;
+    }
+
     internal bool TombstonesEnabled { get; private set; }
 
     /// <summary>Opt into the explicit deletion-marker layout for a new table.</summary>

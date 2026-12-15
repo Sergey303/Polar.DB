@@ -185,6 +185,7 @@ public sealed partial class DbSet<T> : IDbSet<T>
     {
         if (_disposed) return;
         _disposed = true;
+        foreach (var index in _queryIndexes.Values) index.Dispose();
         _owner.Dispose();
         _gate.Dispose();
     }

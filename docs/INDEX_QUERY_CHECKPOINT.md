@@ -26,3 +26,7 @@ Reopen may perform O(N) byte I/O for source-prefix validation and sidecar loadin
 ## Verification
 
 TypedQueryCheckpointTests: six cases including repeated reopen/tail replay, explicit reconsolidation, typed mixed keys, wrong index direction, corrupt/truncated sidecar, copied sidecar from unrelated data, empty checkpoint and ignored interrupted temporary file. Existing sparse/index composition tests remain applicable. These are derived-cache integrity tests; do not claim crash-atomic durable writes, full failure injection, dynamic update/delete, coordinated batch journal, or multi-table atomic generation publication. Those remain P2/D2/D3 gates.
+
+## Optional disk-backed mode
+
+See [disk-backed query indexes](INDEX_DISK_BACKED.md) for bounded static key blocks, streaming checkpoint writing and unchanged v1/v2 format. Full verification is still performed on open.

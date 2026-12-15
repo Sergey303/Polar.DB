@@ -5,7 +5,7 @@ namespace Polar.DB.Typed.Runtime;
 /// <summary>Immutable logical index over static postings, sparse removals and sorted additions.</summary>
 internal sealed class IndexSnapshot
 {
-    private readonly IndexEntry[] _static;
+    private readonly IReadOnlyList<IndexEntry> _static;
     private readonly IndexEntry[] _delta;
     private readonly long[] _removed;
     private readonly RankCorrectionIndex _ranks;
@@ -13,7 +13,7 @@ internal sealed class IndexSnapshot
     private readonly string[] _fieldNames;
     private readonly Func<long, IndexEntry?> _readEntry;
 
-    internal IndexSnapshot(IndexEntry[] staticEntries, IndexEntry[] delta,
+    internal IndexSnapshot(IReadOnlyList<IndexEntry> staticEntries, IndexEntry[] delta,
         Comparison<IndexEntry> compare, Func<long, IndexEntry?> readEntry, string[] fieldNames,
         long[]? removed = null)
     {
@@ -23,7 +23,7 @@ internal sealed class IndexSnapshot
         _readEntry = readEntry;
         _fieldNames = fieldNames;
         _removed = removed ?? Array.Empty<long>();
-        Count = checked(staticEntries.Length - _removed.Length + delta.Length);
+        Count = checked(staticEntries.Count - _removed.Length + delta.Length);
         var inserted = new (long Boundary, long Offset)[delta.Length];
         for (int i = 0; i < delta.Length; i++)
         {
@@ -31,11 +31,11 @@ internal sealed class IndexSnapshot
             // Negative values encode delta positions, not storage offsets.
             inserted[i] = (boundary, -(long)i - 1);
         }
-        _ranks = new RankCorrectionIndex(_static.Length, _removed, inserted);
+        _ranks = new RankCorrectionIndex(_static.Count, _removed, inserted);
     }
 
     internal int Count { get; }
-    internal int StaticCount => _static.Length;
+    internal int StaticCount => _static.Count;
     internal int DynamicCount => _delta.Length;
     internal int RemovedCount => _removed.Length;
 
@@ -47,9 +47,9 @@ internal sealed class IndexSnapshot
         return checked(end - removedBefore + Bound(_delta, compare, upper));
     }
 
-    private static int Bound(IndexEntry[] entries, Func<IndexEntry, int> compare, bool upper)
+    private static int Bound(IReadOnlyList<IndexEntry> entries, Func<IndexEntry, int> compare, bool upper)
     {
-        int left = 0, right = entries.Length;
+        int left = 0, right = entries.Count;
         while (left < right)
         {
             int middle = left + (right - left) / 2;

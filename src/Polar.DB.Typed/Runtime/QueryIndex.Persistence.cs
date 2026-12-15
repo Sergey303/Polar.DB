@@ -9,46 +9,50 @@ internal sealed partial class QueryIndex
 
     internal void Open(int liveCount)
     {
-        var checkpoint = _checkpointStore?.Load(_source.Count(), _source.LogicalTail, Compare);
+        // Identify stale postings during the existing verification scan,
+        // without reading every disk block again for replay.
+        var stale = _source.StalePrimarySnapshotOffsets.ToHashSet();
+        var checkpoint = _checkpointStore?.Load(_source.Count(), _source.LogicalTail, Compare, stale);
         if (checkpoint == null)
         {
             Build();
             return;
         }
-        var tail = new List<IndexEntry>();
-        long expected = _source.Count() - checkpoint.PhysicalCount;
-        if (!_source.TryScanCurrentTail(checkpoint.Tail, expected, (offset, row) =>
+        bool transferred = false;
+        try
         {
-            if (MakeEntry(row, offset) is { } entry) tail.Add(entry);
-            return true;
-        }))
-        {
-            Build();
-            return;
+            var tail = new List<IndexEntry>();
+            long expected = _source.Count() - checkpoint.PhysicalCount;
+            if (!_source.TryScanCurrentTail(checkpoint.Tail, expected, (offset, row) =>
+            {
+                if (MakeEntry(row, offset) is { } entry) tail.Add(entry);
+                return true;
+            }))
+            {
+                Build();
+                return;
+            }
+            int count = checkpoint.Entries.Count - checkpoint.RemovedRanks.Length + tail.Count;
+            if (count > liveCount || (!_partial && count != liveCount))
+            {
+                Build();
+                return;
+            }
+            SetStatic(checkpoint.Entries);
+            transferred = true;
+            _removed.Clear();
+            _removed.UnionWith(checkpoint.RemovedRanks);
+            _delta.Clear();
+            foreach (var entry in tail) _delta.Add(entry.Offset, entry);
+            _snapshot = null;
+            _built = true;
+            _checkpointLoads++;
+            _replayedRows += expected;
         }
-
-        // Primary snapshot was rebuilt on table open. Identify superseded
-        // checkpoint postings without decoding their historical payloads.
-        var stale = _source.StalePrimarySnapshotOffsets.ToHashSet();
-        var removed = new List<long>();
-        if (stale.Count != 0)
-            for (int i = 0; i < checkpoint.Entries.Length; i++)
-                if (stale.Contains(checkpoint.Entries[i].Offset)) removed.Add(i);
-        int count = checkpoint.Entries.Length - removed.Count + tail.Count;
-        if (count > liveCount || (!_partial && count != liveCount))
+        finally
         {
-            Build();
-            return;
+            if (!transferred) (checkpoint.Entries as IDisposable)?.Dispose();
         }
-        _static = checkpoint.Entries;
-        _removed.Clear();
-        _removed.UnionWith(removed);
-        _delta.Clear();
-        foreach (var entry in tail) _delta.Add(entry.Offset, entry);
-        _snapshot = null;
-        _built = true;
-        _checkpointLoads++;
-        _replayedRows += expected;
     }
 
     internal void Checkpoint(int liveCount)
@@ -58,9 +62,8 @@ internal sealed partial class QueryIndex
         if (snapshot.Count > liveCount || (!_partial && snapshot.Count != liveCount))
             throw new InvalidOperationException("Checkpoint live row count mismatch.");
         _source.Flush();
-        var entries = snapshot.Entries(0, snapshot.Count).ToArray();
-        _checkpointStore.Save(entries, _source.LogicalTail, _source.Count());
-        _static = entries;
+        SetStatic(_checkpointStore.Save(snapshot.Entries(0, snapshot.Count), snapshot.Count,
+            _source.LogicalTail, _source.Count()));
         _delta.Clear();
         _removed.Clear();
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);

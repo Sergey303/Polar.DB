@@ -6,9 +6,12 @@ namespace Polar.DB.Tests;
 public sealed class TypedQueryCheckpointTests
 {
     private sealed record Row(int Id, string Group, long Date, Guid Tag, bool Missing);
-    private static DbSet<Row> Open(string path, bool descending = false) => new(path, o => o.UseKey(x => x.Id)
-        .UseCompoundIndex("gallery", i => i.By(x => x.Group).ThenBy(x => x.Missing)
-            .ThenBy(x => x.Date, descending).ThenBy(x => x.Tag).ThenBy(x => x.Id)));
+    private static DbSet<Row> Open(string path, bool descending = false, bool disk = false) => new(path, o =>
+    {
+        if (disk) o.UseDiskBackedQueryIndexes();
+        o.UseKey(x => x.Id).UseCompoundIndex("gallery", i => i.By(x => x.Group).ThenBy(x => x.Missing)
+            .ThenBy(x => x.Date, descending).ThenBy(x => x.Tag).ThenBy(x => x.Id));
+    });
 
     private static Row Item(int id, long date) => new(id, "архив", date, new Guid(id,0,0,new byte[8]), id % 7 == 0);
     private static Row[] Ordered(IEnumerable<Row> rows, bool descending = false)
@@ -19,14 +22,16 @@ public sealed class TypedQueryCheckpointTests
     }
     private static string NewPath() => Path.Combine(Path.GetTempPath(), "PolarQueryCheckpoint", Guid.NewGuid().ToString("N"));
 
-    [Fact]
-    public void CheckpointReopensAndReplaysOnlyTailAcrossMultipleReopens()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CheckpointReopensAndReplaysOnlyTailAcrossMultipleReopens(bool disk)
     {
         string path = NewPath();
         var rows = Enumerable.Range(0, 3000).Select(i => Item(i, (long)i * 2)).ToList();
         try
         {
-            using (var db = Open(path))
+            using (var db = Open(path, disk: disk))
             {
                 db.AddRange(rows);
                 var index = db.Index("gallery");
@@ -38,10 +43,11 @@ public sealed class TypedQueryCheckpointTests
             }
             for (int round = 0; round < 3; round++)
             {
-                using var db = Open(path);
+                using var db = Open(path, disk: disk);
                 var index = db.Index("gallery");
                 var diag = index.Diagnostics();
                 Assert.Equal(1L, diag.CheckpointLoads);
+                Assert.Equal(disk, diag.FileBacked);
                 Assert.Equal(0L, diag.StaticBuilds);
                 Assert.Equal(3000, diag.StaticRows);
                 Assert.Equal(round + 1, diag.DynamicRows);
@@ -51,7 +57,7 @@ public sealed class TypedQueryCheckpointTests
                 var next = Item(rows.Count, long.MaxValue - round);
                 db.Append(next); rows.Add(next);
             }
-            using (var db = Open(path))
+            using (var db = Open(path, disk: disk))
             {
                 var index = db.Index("gallery");
                 Assert.Equal(4, index.Diagnostics().DynamicRows);
@@ -59,7 +65,7 @@ public sealed class TypedQueryCheckpointTests
                 Assert.Equal(rows.Count, index.Diagnostics().StaticRows);
                 Assert.Equal(0, index.Diagnostics().DynamicRows);
             }
-            using var final = Open(path);
+            using var final = Open(path, disk: disk);
             Assert.Equal(Ordered(rows), final.Index("gallery").All().Page(0,rows.Count));
             Assert.Equal(0L, final.Index("gallery").Diagnostics().ReplayedRows);
         }
@@ -67,17 +73,21 @@ public sealed class TypedQueryCheckpointTests
     }
 
     [Theory]
-    [InlineData("truncate")]
-    [InlineData("checksum")]
-    [InlineData("definition")]
-    [InlineData("foreign-data")]
-    public void InvalidCheckpointRebuildsFromAuthoritativeSequence(string damage)
+    [InlineData("truncate", false)]
+    [InlineData("truncate", true)]
+    [InlineData("checksum", false)]
+    [InlineData("checksum", true)]
+    [InlineData("definition", false)]
+    [InlineData("definition", true)]
+    [InlineData("foreign-data", false)]
+    [InlineData("foreign-data", true)]
+    public void InvalidCheckpointRebuildsFromAuthoritativeSequence(string damage, bool disk)
     {
         string path = NewPath(), other = NewPath();
         var rows = Enumerable.Range(0, 25).Select(i => Item(i, i * 5)).ToArray();
         try
         {
-            using (var db = Open(path))
+            using (var db = Open(path, disk: disk))
             {
                 db.AddRange(rows); db.Index("gallery").Checkpoint();
             }
@@ -92,7 +102,7 @@ public sealed class TypedQueryCheckpointTests
             }
             else if (damage == "foreign-data")
             {
-                using (var db = Open(other))
+                using (var db = Open(other, disk: disk))
                 {
                     db.AddRange(rows.Select(r => r with { Date = -r.Date }));
                     db.Index("gallery").Checkpoint();
@@ -100,7 +110,7 @@ public sealed class TypedQueryCheckpointTests
                 File.Copy(Directory.GetFiles(other,"*.qidx",SearchOption.AllDirectories).Single(),file,true);
             }
             bool descending = damage == "definition";
-            using var reopened = Open(path, descending);
+            using var reopened = Open(path, descending, disk);
             var index = reopened.Index("gallery");
             Assert.Equal(Ordered(rows,descending),index.All().Page(0,100));
             Assert.Equal(0L,index.Diagnostics().CheckpointLoads);
@@ -113,20 +123,22 @@ public sealed class TypedQueryCheckpointTests
         }
     }
 
-    [Fact]
-    public void EmptyCheckpointAndInterruptedTemporaryFileAreSafe()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyCheckpointAndInterruptedTemporaryFileAreSafe(bool disk)
     {
         string path = NewPath();
         try
         {
-            using (var db = Open(path))
+            using (var db = Open(path, disk: disk))
             {
                 db.Index("gallery").Checkpoint();
                 db.Append(Item(0,99));
             }
             string file = Directory.GetFiles(path,"*.qidx",SearchOption.AllDirectories).Single();
             File.WriteAllBytes(file + ".interrupted.tmp", new byte[12]);
-            using var reopened = Open(path);
+            using var reopened = Open(path, disk: disk);
             var index = reopened.Index("gallery");
             Assert.Equal(Item(0,99),Assert.Single(index.All().Page(0,10)));
             Assert.Equal(1L,index.Diagnostics().CheckpointLoads);

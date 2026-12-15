@@ -85,6 +85,7 @@ Important compatibility rule:
 - [D3 coordinated batches](docs/INDEX_COORDINATED_BATCH.md): managed roots, redo recovery and committed revisions.
 - [P3 prepared views](docs/INDEX_PREPARED_VIEWS.md): related ordering, exact group counts and prepared pages.
 - [Computed and partial indexes](docs/INDEX_COMPUTED_PARTIAL.md): versioned scalar key functions, explicit membership, covering keys and prefix ranges.
+- [Disk-backed query indexes](docs/INDEX_DISK_BACKED.md): bounded decoded blocks, unchanged checkpoints and sparse replay.
 
 ## Benchmarks and generated artifacts
 

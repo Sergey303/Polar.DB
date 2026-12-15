@@ -2,20 +2,23 @@ using System.Text;
 
 namespace Polar.DB.Typed.Runtime;
 
-internal sealed record QueryCheckpoint(IndexEntry[] Entries, long Tail, long PhysicalCount);
+internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long Tail, long PhysicalCount, long[] RemovedRanks);
 
-internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes)
+internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes,
+    bool diskBacked = false)
 {
     private const int Magic = 0x50445149; // PDQI
     private const int Version = 2;
     private const int HeaderBytes = 4 + 4 + 32 + 8 + 8 + 32; // v1 minimum
 
-    internal QueryCheckpoint? Load(long count, long tail, Comparison<IndexEntry> compare)
+    internal QueryCheckpoint? Load(long count, long tail, Comparison<IndexEntry> compare, IReadOnlySet<long> stale)
     {
         if (!File.Exists(path)) return null;
+        FileStream? file = null;
+        bool transferred = false;
         try
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (file.Length < HeaderBytes + QueryCheckpointCodec.DigestSize) return null;
             long payloadEnd = file.Length - QueryCheckpointCodec.DigestSize;
             byte[] hash = QueryCheckpointCodec.HashRange(file, 0, payloadEnd);
@@ -36,28 +39,41 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             byte[] dataHash = QueryCheckpointCodec.ReadExact(reader, 32);
             if (!dataHash.AsSpan().SequenceEqual(QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail)))
                 return null;
-            var entries = new IndexEntry[(int)rows];
+            var entries = diskBacked ? null : new IndexEntry[(int)rows];
+            var directory = diskBacked ? new List<long>() : null;
             var offsets = new HashSet<long>();
-            for (int i = 0; i < entries.Length; i++)
+            var removed = new List<long>();
+            IndexEntry? previous = null;
+            for (int i = 0; i < (int)rows; i++)
             {
-                long offset = reader.ReadInt64();
-                if (offset < 8 || offset >= checkpointTail || !offsets.Add(offset)) return null;
-                var key = keyTypes.Select(type => QueryCheckpointCodec.ReadKey(reader, type)).ToArray();
-                var entry = new IndexEntry(key, offset);
-                if (i != 0 && compare(entries[i - 1], entry) >= 0) return null;
-                entries[i] = entry;
+                if (directory != null && i % DiskIndexEntries.BlockSize == 0) directory.Add(file.Position);
+                var entry = DiskIndexEntries.ReadEntry(reader, keyTypes);
+                if (entry.Offset < 8 || entry.Offset >= checkpointTail || !offsets.Add(entry.Offset)) return null;
+                if (previous != null && compare(previous, entry) >= 0) return null;
+                if (stale.Contains(entry.Offset)) removed.Add(i);
+                previous = entry;
+                if (entries != null) entries[i] = entry;
             }
             if (file.Position != payloadEnd) return null;
-            return new(entries, checkpointTail, physical);
+            if (entries != null) return new(entries, checkpointTail, physical, removed.ToArray());
+            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, directory!.ToArray());
+            transferred = true;
+            return new(backing, checkpointTail, physical, removed.ToArray());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or ArgumentException or OverflowException)
         {
             return null;
         }
+        finally
+        {
+            if (!transferred) file?.Dispose();
+        }
     }
 
-    internal void Save(IndexEntry[] entries, long tail, long physicalCount)
+    internal IReadOnlyList<IndexEntry> Save(IEnumerable<IndexEntry> source, int count, long tail, long physicalCount)
     {
+        var entries = diskBacked ? null : source.ToArray();
+        var directory = diskBacked ? new List<long>() : null;
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -66,18 +82,26 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             using (var writer = new BinaryWriter(file, Encoding.UTF8, true))
             {
                 writer.Write(Magic); writer.Write(Version); writer.Write(definition);
-                writer.Write((long)entries.Length); writer.Write(tail); writer.Write(physicalCount); writer.Write(dataHash);
-                foreach (var entry in entries)
+                writer.Write((long)count); writer.Write(tail); writer.Write(physicalCount); writer.Write(dataHash);
+                int i = 0;
+                foreach (var entry in entries ?? source)
                 {
+                    if (directory != null && i % DiskIndexEntries.BlockSize == 0) directory.Add(file.Position);
+                    i++;
                     writer.Write(entry.Offset);
                     foreach (var key in entry.Key) QueryCheckpointCodec.WriteKey(writer, key);
                 }
+                if (i != count) throw new InvalidOperationException("Checkpoint count changed.");
                 writer.Flush();
                 byte[] digest = QueryCheckpointCodec.HashRange(file, 0, file.Length);
                 writer.Write(digest); writer.Flush();
                 file.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite: true);
+            if (entries != null) return entries;
+            var handle = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            try { return new DiskIndexEntries(handle, keyTypes, count, directory!.ToArray()); }
+            catch { handle.Dispose(); throw; }
         }
         finally
         {

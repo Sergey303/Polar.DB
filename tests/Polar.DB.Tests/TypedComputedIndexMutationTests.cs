@@ -60,15 +60,17 @@ public sealed class TypedComputedIndexMutationTests
         finally {Directory.Delete(path,true);}
     }
 
-    [Fact]
-    public void CoordinatedBatchTransitionsAndRecoveryRespectPartialMembership()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CoordinatedBatchTransitionsAndRecoveryRespectPartialMembership(bool disk)
     {
         string path=NewPath();
         try
         {
             using(var db=new CoordinatedDatabase(path))
             {
-                var rows=db.OpenTable<Row>(Configure);
+                var rows=db.OpenTable<Row>(o=>{Configure(o); if(disk) o.UseDiskBackedQueryIndexes();});
                 db.BeginBatch().Append(rows,new Row(1,true,"a")).Append(rows,new Row(2,false,"b")).Commit();
                 rows.Index("active").Checkpoint();
                 db.AfterPublicationStep=step=>{if(step==-1)throw new IOException("injected interruption");};
@@ -77,10 +79,11 @@ public sealed class TypedComputedIndexMutationTests
             }
             using(var db=new CoordinatedDatabase(path))
             {
-                var rows=db.OpenTable<Row>(Configure);
+                var rows=db.OpenTable<Row>(o=>{Configure(o); if(disk) o.UseDiskBackedQueryIndexes();});
                 var active=rows.Index("active");
                 Assert.Equal(new[]{"C"},active.All().ProjectIndexKeys<string>("active","normalized"));
                 Assert.Equal(1L,active.Diagnostics().CheckpointLoads);
+                Assert.Equal(disk,active.Diagnostics().FileBacked);
                 Assert.Equal(2L,db.CommittedRevision);
                 db.BeginBatch().Delete(rows,2).Append(rows,new Row(3,true,"d")).Commit();
                 Assert.Equal(new[]{"D"},active.All().ProjectIndexKeys<string>("active","normalized"));

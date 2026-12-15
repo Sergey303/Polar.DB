@@ -76,4 +76,9 @@ public sealed record IndexStorageDiagnostics(int StaticRows, int DynamicRows, lo
     public long CheckpointLoads { get; init; }
     public long ReplayedRows { get; init; }
     public int RemovedStaticRows { get; init; }
+    public bool FileBacked { get; init; }
+    public int ResidentStaticRows { get; init; }
+    public long DiskBlockReads { get; init; }
+    public long DiskDecodedRows { get; init; }
+    public int DiskDirectoryEntries { get; init; }
 }

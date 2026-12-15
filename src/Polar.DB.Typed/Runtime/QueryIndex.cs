@@ -13,8 +13,17 @@ internal sealed partial class QueryIndex : IUIndex
     private readonly string[] _fieldNames;
     private readonly Dictionary<long, IndexEntry> _delta = new();
     private readonly HashSet<long> _removed = new();
-    private IndexEntry[] _static = Array.Empty<IndexEntry>();
+    private IReadOnlyList<IndexEntry> _static = Array.Empty<IndexEntry>();
     private IndexSnapshot? _snapshot;
+    // Prepared selections can retain an older immutable backing across checkpoint.
+    private readonly List<WeakReference<DiskIndexEntries>> _diskBackings = new();
+
+    private void SetStatic(IReadOnlyList<IndexEntry> entries)
+    {
+        _diskBackings.RemoveAll(r => !r.TryGetTarget(out _));
+        if (entries is DiskIndexEntries disk) _diskBackings.Add(new(disk));
+        _static = entries;
+    }
     private long _staticBuilds, _deltaPreparations;
     private bool _built;
 
@@ -67,7 +76,12 @@ internal sealed partial class QueryIndex : IUIndex
     internal IndexStorageDiagnostics Diagnostics()
     {
         var snapshot = Snapshot();
-        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows, RemovedStaticRows = snapshot.RemovedCount };
+        return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows, RemovedStaticRows = snapshot.RemovedCount,
+            FileBacked = _static is DiskIndexEntries,
+            ResidentStaticRows = _static is DiskIndexEntries disk ? disk.ResidentRows : _static.Count,
+            DiskBlockReads = (_static as DiskIndexEntries)?.BlockReads ?? 0,
+            DiskDecodedRows = (_static as DiskIndexEntries)?.DecodedRows ?? 0,
+            DiskDirectoryEntries = (_static as DiskIndexEntries)?.DirectoryEntries ?? 0 };
     }
 
     internal void ValidateProjection<TKey>(string key)
@@ -120,7 +134,7 @@ internal sealed partial class QueryIndex : IUIndex
         var entries = new List<IndexEntry>();
         _source.Scan((offset, record) => { if (MakeEntry(record, offset) is { } entry) entries.Add(entry); return true; });
         entries.Sort(Compare);
-        _static = entries.ToArray();
+        SetStatic(entries.ToArray());
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
         _staticBuilds++;
         _delta.Clear();
@@ -142,14 +156,29 @@ internal sealed partial class QueryIndex : IUIndex
         if (!_delta.Remove(oldOffset))
         {
             if (MakeEntry(oldRecord, oldOffset) is not { } entry) return;
-            int rank = Array.BinarySearch(_static, entry, Comparer<IndexEntry>.Create(Compare));
+            int low = 0, high = _static.Count;
+            while (low < high)
+            {
+                int mid = low + (high - low) / 2;
+                if (Compare(_static[mid], entry) < 0) low = mid + 1;
+                else high = mid;
+            }
+            int rank = low < _static.Count && Compare(_static[low], entry) == 0 ? low : -1;
             if (rank < 0 || !_removed.Add(rank))
                 throw new InvalidOperationException("Previous live version missing from query index.");
         }
         _snapshot = null;
     }
 
-    public void Clear() { _snapshot = null; _static = Array.Empty<IndexEntry>(); _delta.Clear(); _removed.Clear(); _built = false; }
+    public void Clear()
+    {
+        _snapshot = null;
+        _static = Array.Empty<IndexEntry>();
+        foreach (var reference in _diskBackings)
+            if (reference.TryGetTarget(out var backing)) backing.Dispose();
+        _diskBackings.Clear();
+        _delta.Clear(); _removed.Clear(); _built = false;
+    }
     public void Refresh() => Clear();
     public void Flush() { }
     public void Close() => Clear();
