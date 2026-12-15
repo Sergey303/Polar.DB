@@ -11,7 +11,7 @@ public sealed partial class DbSet<T>
 
     internal OffsetSelection ProjectionOffsets(string name, string? second = null)
     {
-        var covering = _queryDefinitions.Where(pair => pair.Value.Any(f => f.Name == name))
+        var covering = _queryDefinitions.Where(pair => !IsPartialIndex(pair.Key) && pair.Value.Any(f => f.Compute == null && f.Name == name))
             .OrderByDescending(pair => second != null && pair.Value.Any(f => f.Name == second))
             .ThenBy(pair => pair.Value.Length).ThenBy(pair => pair.Key, StringComparer.Ordinal).FirstOrDefault();
         if (covering.Key == null) return AllQueryOffsets();

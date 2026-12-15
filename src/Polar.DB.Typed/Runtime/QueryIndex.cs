@@ -1,13 +1,14 @@
-using Polar.DB.Typed.Schema;
 using Polar.Universal;
 
 namespace Polar.DB.Typed.Runtime;
 
-// Derived, single-valued index for append-only DbSet. All access is under DbSetGate.
+// Derived, single-valued index for live DbSet rows. All access is under DbSetGate.
 internal sealed partial class QueryIndex : IUIndex
 {
     private readonly USequence _source;
-    private readonly FieldScheme[] _fields;
+    private readonly Type[] _types;
+    private readonly Func<object, IComparable[]?> _readKeys;
+    private readonly bool _partial;
     private readonly bool[] _descending;
     private readonly string[] _fieldNames;
     private readonly Dictionary<long, IndexEntry> _delta = new();
@@ -17,17 +18,22 @@ internal sealed partial class QueryIndex : IUIndex
     private long _staticBuilds, _deltaPreparations;
     private bool _built;
 
-    internal QueryIndex(USequence source, FieldScheme[] fields, bool[] descending)
+    internal QueryIndex(USequence source, string[] fieldNames, Type[] types, bool[] descending,
+        Func<object, IComparable[]?> readKeys, bool partial)
     {
         _source = source;
-        _fields = fields;
-        _fieldNames = fields.Select(f => f.Name).ToArray();
+        _types = types;
+        _fieldNames = fieldNames;
         _descending = descending;
+        _readKeys = readKeys;
+        _partial = partial;
     }
 
-    private IndexEntry MakeEntry(object record, long offset) => new(
-        _fields.Select(f => (IComparable)(f.FromStorageValue(f.ReadStorageValue(record))
-            ?? throw new InvalidDataException("Null query index key."))).ToArray(), offset);
+    private IndexEntry? MakeEntry(object record, long offset)
+    {
+        var keys = _readKeys(record);
+        return keys == null ? null : new(keys, offset);
+    }
 
     private int CompareField(IComparable a, IComparable b, int field)
     {
@@ -37,7 +43,7 @@ internal sealed partial class QueryIndex : IUIndex
 
     private int Compare(IndexEntry a, IndexEntry b)
     {
-        for (int i = 0; i < _fields.Length; i++)
+        for (int i = 0; i < _types.Length; i++)
         {
             int c = CompareField(a.Key[i], b.Key[i], i);
             if (c != 0) return c;
@@ -56,12 +62,19 @@ internal sealed partial class QueryIndex : IUIndex
         return _snapshot;
     }
 
-    private IndexEntry ReadEntry(long offset) => MakeEntry(_source.GetByOffset(offset), offset);
+    private IndexEntry? ReadEntry(long offset) => MakeEntry(_source.GetByOffset(offset), offset);
 
     internal IndexStorageDiagnostics Diagnostics()
     {
         var snapshot = Snapshot();
         return new(snapshot.StaticCount, snapshot.DynamicCount, _staticBuilds, _deltaPreparations) { CheckpointLoads = _checkpointLoads, ReplayedRows = _replayedRows, RemovedStaticRows = snapshot.RemovedCount };
+    }
+
+    internal void ValidateProjection<TKey>(string key)
+    {
+        int position = Array.IndexOf(_fieldNames, key);
+        if (position < 0 || _types[position] != typeof(TKey))
+            throw new ArgumentException("Unknown index key or incompatible key type.");
     }
 
     internal OffsetSelection Equal(IComparable[] prefix)
@@ -85,10 +98,10 @@ internal sealed partial class QueryIndex : IUIndex
 
     private void Validate(IComparable[] prefix)
     {
-        if (prefix.Length == 0 || prefix.Length > _fields.Length) throw new ArgumentException("Invalid key prefix.");
+        if (prefix.Length == 0 || prefix.Length > _types.Length) throw new ArgumentException("Invalid key prefix.");
         for (int i = 0; i < prefix.Length; i++)
-            if (prefix[i] == null || prefix[i].GetType() != _fields[i].ClrType)
-                throw new ArgumentException($"Index key {i} expects {_fields[i].ClrType.Name}.");
+            if (prefix[i] == null || prefix[i].GetType() != _types[i])
+                throw new ArgumentException($"Index key {i} expects {_types[i].Name}.");
     }
 
     private int Bound(IndexSnapshot snapshot, IComparable[] prefix, bool upper)
@@ -105,7 +118,7 @@ internal sealed partial class QueryIndex : IUIndex
     public void Build()
     {
         var entries = new List<IndexEntry>();
-        _source.Scan((offset, record) => { entries.Add(MakeEntry(record, offset)); return true; });
+        _source.Scan((offset, record) => { if (MakeEntry(record, offset) is { } entry) entries.Add(entry); return true; });
         entries.Sort(Compare);
         _static = entries.ToArray();
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
@@ -118,7 +131,8 @@ internal sealed partial class QueryIndex : IUIndex
     public void OnAppendElement(object element, long offset)
     {
         if (!_built || _source.IsEmpty(element)) return;
-        _delta.Add(offset, MakeEntry(element, offset));
+        if (MakeEntry(element, offset) is not { } entry) return;
+        _delta.Add(offset, entry);
         _snapshot = null;
     }
 
@@ -127,7 +141,7 @@ internal sealed partial class QueryIndex : IUIndex
         if (!_built) return;
         if (!_delta.Remove(oldOffset))
         {
-            var entry = MakeEntry(oldRecord, oldOffset);
+            if (MakeEntry(oldRecord, oldOffset) is not { } entry) return;
             int rank = Array.BinarySearch(_static, entry, Comparer<IndexEntry>.Create(Compare));
             if (rank < 0 || !_removed.Add(rank))
                 throw new InvalidOperationException("Previous live version missing from query index.");

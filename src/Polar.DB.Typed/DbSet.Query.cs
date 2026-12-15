@@ -7,6 +7,9 @@ namespace Polar.DB.Typed;
 public sealed partial class DbSet<T>
 {
     private readonly Dictionary<string, IndexField[]> _queryDefinitions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IndexPredicate> _queryPredicates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<object, IComparable[]?>> _queryReaders = new(StringComparer.Ordinal);
+    private readonly List<Func<object, IComparable[]?>> _extendedReaders = new();
     private readonly Dictionary<string, QueryIndex> _queryIndexes = new(StringComparer.Ordinal);
     private FieldScheme[] _queryKeyFields = Array.Empty<FieldScheme>();
     internal QueryDependency QueryDependency { get; }
@@ -14,17 +17,49 @@ public sealed partial class DbSet<T>
 
     private void ConfigureQueryIndexes(DbSetOptions<T> options)
     {
+        foreach (var pair in options.QueryPredicates) _queryPredicates.Add(pair.Key, pair.Value);
         foreach (var pair in options.QueryIndexes)
         {
             foreach (var field in pair.Value)
             {
-                if (_scheme.GetField(field.Name).ClrType != field.Type)
+                if (field.Compute != null)
+                {
+                    if (_scheme.Fields.Any(f => f.Name == field.Name) || field.Name == Scheme<T>.TombstoneField)
+                        throw new ArgumentException($"Index {pair.Key}: computed key shadows a storage field.");
+                }
+                else if (_scheme.GetField(field.Name).ClrType != field.Type)
                     throw new ArgumentException($"Index {pair.Key}: invalid field type.");
             }
             _queryDefinitions.Add(pair.Key, pair.Value);
+            var reader = CreateIndexKeyReader(pair.Value, _queryPredicates.GetValueOrDefault(pair.Key));
+            _queryReaders.Add(pair.Key, reader);
+            if (IsPartialIndex(pair.Key) || pair.Value.Any(f => f.Compute != null))
+                _extendedReaders.Add(reader);
         }
-        _queryKeyFields = _queryDefinitions.Values.SelectMany(x => x).Select(x => x.Name)
+        _queryKeyFields = _queryDefinitions.Where(p => !IsPartialIndex(p.Key) && p.Value.All(f => f.Compute == null))
+            .SelectMany(p => p.Value).Select(f => f.Name)
             .Distinct(StringComparer.Ordinal).Select(_scheme.GetField).ToArray();
+    }
+
+    private Func<object, IComparable[]?> CreateIndexKeyReader(IndexField[] fields, IndexPredicate? predicate)
+    {
+        var storage = fields.Select(f => f.Compute == null ? _scheme.GetField(f.Name) : null).ToArray();
+        bool hydrate = predicate != null || fields.Any(f => f.Compute != null);
+        return record =>
+        {
+            object? row = hydrate ? _scheme.FromRecord(record) : null;
+            if (predicate != null && !predicate.Test(row!)) return null;
+            var keys = new IComparable[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+            {
+                object? key = fields[i].Compute != null ? fields[i].Compute!(row!) :
+                    storage[i]!.FromStorageValue(storage[i]!.ReadStorageValue(record));
+                if (key is not IComparable comparable || key.GetType() != fields[i].Type)
+                    throw new ArgumentException($"Query index key '{fields[i].Name}' requires a non-null {fields[i].Type.Name}.");
+                keys[i] = comparable;
+            }
+            return keys;
+        };
     }
 
     private void ValidateQueryKeys(object record)
@@ -34,7 +69,10 @@ public sealed partial class DbSet<T>
             if (field.FromStorageValue(field.ReadStorageValue(record)) is not IComparable)
                 throw new ArgumentException($"Query index field '{field.Name}' requires a non-null comparable key.");
         }
+        foreach (var reader in _extendedReaders) _ = reader(record);
     }
+
+    internal bool IsPartialIndex(string name) => _queryPredicates.ContainsKey(name);
 
     public IndexSelection<T> Query()
     {
@@ -58,7 +96,7 @@ public sealed partial class DbSet<T>
     }
 
     internal string? FindLeadingQueryIndex(string field) =>
-        _queryDefinitions.Where(p => p.Value[0].Name == field)
+        _queryDefinitions.Where(p => !IsPartialIndex(p.Key) && p.Value[0].Compute == null && p.Value[0].Name == field)
             .OrderBy(p => p.Value.Length).ThenBy(p => p.Key, StringComparer.Ordinal).FirstOrDefault().Key;
 
     internal QueryIndex QueryIndexByName(string name)
@@ -67,8 +105,9 @@ public sealed partial class DbSet<T>
         if (!_queryDefinitions.TryGetValue(name, out var definition))
             throw new InvalidOperationException($"Query index '{name}' is not configured.");
 
-        var index = new QueryIndex(_owner.Active, definition.Select(f => _scheme.GetField(f.Name)).ToArray(),
-            definition.Select(f => f.Descending).ToArray());
+        var index = new QueryIndex(_owner.Active, definition.Select(f => f.Name).ToArray(),
+            definition.Select(f => f.Type).ToArray(), definition.Select(f => f.Descending).ToArray(),
+            _queryReaders[name], IsPartialIndex(name));
         string checkpointName = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(name))) + ".qidx";
         var fingerprint = QueryCheckpointCodec.Definition(name,
@@ -76,6 +115,8 @@ public sealed partial class DbSet<T>
                 _scheme.TombstonesEnabled ? new[] { (Scheme<T>.TombstoneField, typeof(bool), (int)PTypeEnumeration.boolean) }
                     : Array.Empty<(string, Type, int)>()),
             definition.Select(f => (f.Name, f.Descending)));
+        if (IsPartialIndex(name) || definition.Any(f => f.Compute != null))
+            fingerprint = QueryCheckpointCodec.ExtendedDefinition(fingerprint, _queryPredicates.GetValueOrDefault(name)?.Version, definition);
         index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
             Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray()));
         if (_hasVersionChangesSinceOpen) index.Build();
@@ -87,9 +128,10 @@ public sealed partial class DbSet<T>
 
     internal OffsetSelection AllQueryOffsets()
     {
-        if (_queryDefinitions.Count != 0)
+        string? complete = _queryDefinitions.Keys.FirstOrDefault(name => !IsPartialIndex(name));
+        if (complete != null)
         {
-            var snapshot = QueryIndexByName(_queryDefinitions.Keys.First()).Snapshot();
+            var snapshot = QueryIndexByName(complete).Snapshot();
             return new OffsetSelection(snapshot, 0, snapshot.Count);
         }
         var offsets = new List<long>();

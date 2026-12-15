@@ -74,3 +74,7 @@ Let N be index size, A/B candidate counts, D distinct join keys, M matched rows,
 ## 7. Index lifecycle and policy
 Base indexes declared by application schema, hot compound indexes by explicit configuration. Arbitrary combinations use prepared selections with bounded lifetime/weight; do not create every permutation. Index registration, build, validation and eviction are separate from query semantics.
 Automatic workload-driven index selection is research, not part of the correctness contract. Compare against the reference execution and retain explicit diagnostics.
+
+## Computed and partial index implementation
+
+See [computed and partial indexes](INDEX_COMPUTED_PARTIAL.md) for explicit versioned predicates and scalar key functions, checkpoint compatibility, prefix-plus-range queries and covering computed key projection. Automatic use of a partial index requires membership proof; current implementation requires explicit named selection.

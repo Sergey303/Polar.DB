@@ -5,6 +5,7 @@ namespace Polar.DB.Typed;
 
 public sealed class DbSetOptions<T>
 {
+    internal Dictionary<string, IndexPredicate> QueryPredicates { get; } = new(StringComparer.Ordinal);
     internal Dictionary<string, IndexField[]> QueryIndexes { get; } = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> _externalKeyNames = new(StringComparer.Ordinal);
@@ -58,6 +59,8 @@ public sealed class DbSetOptions<T>
         configure(definition);
         if (definition.Fields.Count == 0) throw new ArgumentException("Index needs at least one field.");
         QueryIndexes.Add(name, definition.Fields.ToArray());
+        if (definition.Predicate != null)
+            QueryPredicates.Add(name, new(definition.Predicate, definition.PredicateVersion!));
         return this;
     }
 }

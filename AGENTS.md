@@ -84,6 +84,7 @@ Important compatibility rule:
 - [D1/D2 deletion](docs/INDEX_DYNAMIC_DELETE.md): explicit opt-in tombstones, reinsertion and replay.
 - [D3 coordinated batches](docs/INDEX_COORDINATED_BATCH.md): managed roots, redo recovery and committed revisions.
 - [P3 prepared views](docs/INDEX_PREPARED_VIEWS.md): related ordering, exact group counts and prepared pages.
+- [Computed and partial indexes](docs/INDEX_COMPUTED_PARTIAL.md): versioned scalar key functions, explicit membership, covering keys and prefix ranges.
 
 ## Benchmarks and generated artifacts
 

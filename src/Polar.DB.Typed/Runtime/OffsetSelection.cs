@@ -62,7 +62,7 @@ internal sealed class OffsetSelection
         // rather than scanning all its static and dynamic entries.
         if (larger.Snapshot is { } snapshot && PreferRankProbes(smaller.Count, larger.Count))
         {
-            var matched = smaller.Offsets().Select(offset => (Offset: offset, Rank: snapshot.Rank(offset)))
+            var matched = smaller.Offsets().Select(offset => (Offset: offset, Rank: snapshot.TryRank(offset)))
                 .Where(item => item.Rank >= larger._start && item.Rank - larger._start < larger.Count)
                 .OrderBy(item => item.Rank).Select(item => item.Offset).ToArray();
             return new OffsetSelection(matched, snapshot);
@@ -88,7 +88,9 @@ internal sealed class OffsetSelection
         {
             // Dense selections are cheaper as a key-only ordered membership scan.
             var membership = Offsets().ToHashSet();
-            return new OffsetSelection(order.Offsets(0, order.Count).Where(membership.Contains).ToArray(), order);
+            var matched = order.Offsets(0, order.Count).Where(membership.Contains).ToArray();
+            if (matched.Length != Count) throw new InvalidOperationException("Order index does not cover this selection.");
+            return new OffsetSelection(matched, order);
         }
         long[] offsets = Offsets().ToArray();
         if (order == null) Array.Sort(offsets);

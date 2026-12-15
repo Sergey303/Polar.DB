@@ -11,10 +11,10 @@ internal sealed class IndexSnapshot
     private readonly RankCorrectionIndex _ranks;
     private readonly Comparison<IndexEntry> _compare;
     private readonly string[] _fieldNames;
-    private readonly Func<long, IndexEntry> _readEntry;
+    private readonly Func<long, IndexEntry?> _readEntry;
 
     internal IndexSnapshot(IndexEntry[] staticEntries, IndexEntry[] delta,
-        Comparison<IndexEntry> compare, Func<long, IndexEntry> readEntry, string[] fieldNames,
+        Comparison<IndexEntry> compare, Func<long, IndexEntry?> readEntry, string[] fieldNames,
         long[]? removed = null)
     {
         _static = staticEntries;
@@ -70,12 +70,19 @@ internal sealed class IndexSnapshot
     internal IEnumerable<IndexEntry> Entries(int start, int count) =>
         _ranks.GetPage(start, count, static position => position).Select(Decode);
 
-    internal int Rank(long offset)
+    internal int TryRank(long offset)
     {
         var entry = _readEntry(offset);
+        if (entry == null) return -1;
         int rank = Bound(candidate => _compare(candidate, entry), false);
         if (rank >= Count || At(rank).Offset != offset)
-            throw new InvalidOperationException("Row is absent from the order snapshot.");
+            return -1;
         return rank;
+    }
+
+    internal int Rank(long offset)
+    {
+        int rank = TryRank(offset);
+        return rank >= 0 ? rank : throw new InvalidOperationException("Row is absent from the order snapshot.");
     }
 }

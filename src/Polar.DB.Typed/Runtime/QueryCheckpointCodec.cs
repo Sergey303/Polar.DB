@@ -51,6 +51,26 @@ internal static class QueryCheckpointCodec
         return SHA256.HashData(bytes.ToArray());
     }
 
+    internal static bool SupportsKeyType(Type type) => type == typeof(int) || type == typeof(long) ||
+        type == typeof(bool) || type == typeof(Guid) || type == typeof(string);
+
+    internal static byte[] ExtendedDefinition(byte[] original, string? predicateVersion, IndexField[] fields)
+    {
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes, Encoding.UTF8, true);
+        writer.Write("computed-partial-v1"); writer.Write(original);
+        writer.Write(predicateVersion != null);
+        if (predicateVersion != null) writer.Write(predicateVersion);
+        foreach (var field in fields)
+        {
+            writer.Write(field.Type.FullName!);
+            writer.Write(field.Version != null);
+            if (field.Version != null) writer.Write(field.Version);
+        }
+        writer.Flush();
+        return SHA256.HashData(bytes.ToArray());
+    }
+
     internal static void WriteKey(BinaryWriter writer, IComparable key)
     {
         switch (key)

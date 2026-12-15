@@ -14,7 +14,11 @@ public sealed class TableIndex<T>
     /// <summary>Persist the current index and its source checkpoint explicitly.</summary>
     public void Checkpoint() => _table.ExecuteQuery(() => { _table.QueryIndexByName(_name).Checkpoint(_table.QueryRowCount); return true; });
     public IndexStorageDiagnostics Diagnostics() => _table.ExecuteQuery(() => _table.QueryIndexByName(_name).Diagnostics());
-    public IndexSelection<T> All() => _table.Query().OrderByIndex(_name);
+    public IndexSelection<T> All() => new(_table, () =>
+    {
+        var snapshot = _table.QueryIndexByName(_name).Snapshot();
+        return new OffsetSelection(snapshot, 0, snapshot.Count);
+    }, _name);
     public IndexSelection<T> Equal(params IComparable[] prefix) => All().EqualPrefix(_name, prefix);
     public IndexSelection<T> In<TKey>(IEnumerable<TKey> values) where TKey : IComparable
     {
@@ -31,6 +35,15 @@ public sealed class TableIndex<T>
     }
     public IndexSelection<T> Between(IComparable low, IComparable high, bool includeLow = true, bool includeHigh = true) =>
         All().Add(() => _table.QueryIndexByName(_name).Between(low, high, includeLow, includeHigh));
+    /// <summary>Equality on a leading tuple, followed by a range on the next key. Null bounds are open.</summary>
+    public IndexSelection<T> BetweenPrefix(IComparable[] prefix, IComparable? low, IComparable? high,
+        bool includeLow = true, bool includeHigh = true)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        var captured = prefix.ToArray();
+        return All().Add(() => _table.QueryIndexByName(_name).BetweenPrefix(captured, low, high, includeLow, includeHigh));
+    }
+
     public IndexSelection<T> GreaterThan(IComparable value) =>
         All().Add(() => _table.QueryIndexByName(_name).GreaterThan(value));
     public IndexSelection<T> StartsWith(string prefix) =>

@@ -19,7 +19,7 @@ internal sealed partial class QueryIndex
         long expected = _source.Count() - checkpoint.PhysicalCount;
         if (!_source.TryScanCurrentTail(checkpoint.Tail, expected, (offset, row) =>
         {
-            tail.Add(MakeEntry(row, offset));
+            if (MakeEntry(row, offset) is { } entry) tail.Add(entry);
             return true;
         }))
         {
@@ -34,7 +34,8 @@ internal sealed partial class QueryIndex
         if (stale.Count != 0)
             for (int i = 0; i < checkpoint.Entries.Length; i++)
                 if (stale.Contains(checkpoint.Entries[i].Offset)) removed.Add(i);
-        if (checkpoint.Entries.Length - removed.Count + tail.Count != liveCount)
+        int count = checkpoint.Entries.Length - removed.Count + tail.Count;
+        if (count > liveCount || (!_partial && count != liveCount))
         {
             Build();
             return;
@@ -54,7 +55,7 @@ internal sealed partial class QueryIndex
     {
         if (_checkpointStore == null) throw new InvalidOperationException("No checkpoint storage configured.");
         var snapshot = Snapshot();
-        if (snapshot.Count != liveCount)
+        if (snapshot.Count > liveCount || (!_partial && snapshot.Count != liveCount))
             throw new InvalidOperationException("Checkpoint live row count mismatch.");
         _source.Flush();
         var entries = snapshot.Entries(0, snapshot.Count).ToArray();

@@ -78,7 +78,12 @@ public sealed partial class IndexSelection<T>
         return _plan == null ? new IndexSelection<T>(_table, other.Evaluate, _order, _dependencies.Combine(other._dependencies)) : Intersect(other);
     }
 
-    public IndexSelection<T> OrderByIndex(string name) => new(_table, _plan, name, _dependencies);
+    public IndexSelection<T> OrderByIndex(string name)
+    {
+        if (_plan == null && _table.IsPartialIndex(name))
+            throw new InvalidOperationException("Use Index(name).All() to select a partial index explicitly.");
+        return new(_table, _plan, name, _dependencies);
+    }
     internal OffsetSelection Ordered()
     {
         var order = _order == null ? null : _table.QueryIndexByName(_order).Snapshot();
