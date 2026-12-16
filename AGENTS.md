@@ -86,6 +86,7 @@ Important compatibility rule:
 - [P3 prepared views](docs/INDEX_PREPARED_VIEWS.md): related ordering, exact group counts and prepared pages.
 - [Computed and partial indexes](docs/INDEX_COMPUTED_PARTIAL.md): versioned scalar key functions, explicit membership, covering keys and prefix ranges.
 - [Disk-backed query indexes](docs/INDEX_DISK_BACKED.md): bounded decoded blocks, unchanged checkpoints and sparse replay.
+- [External typed index build](docs/INDEX_EXTERNAL_BUILD.md): bounded sort batches and multi-pass merge.
 
 ## Benchmarks and generated artifacts
 

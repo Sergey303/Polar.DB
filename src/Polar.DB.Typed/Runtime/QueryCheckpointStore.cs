@@ -7,6 +7,9 @@ internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long T
 internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes,
     bool diskBacked = false)
 {
+    internal ExternalIndexBuilder? ExternalBuilder(Comparison<IndexEntry> compare) =>
+        diskBacked ? new(path, keyTypes, compare) : null;
+
     private const int Magic = 0x50445149; // PDQI
     private const int Version = 2;
     private const int HeaderBytes = 4 + 4 + 32 + 8 + 8 + 32; // v1 minimum

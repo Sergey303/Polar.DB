@@ -25,6 +25,7 @@ internal sealed partial class QueryIndex : IUIndex
         _static = entries;
     }
     private long _staticBuilds, _deltaPreparations;
+    private int _externalBuildRuns, _externalBuildMergePasses, _externalBuildPeakRows;
     private bool _built;
 
     internal QueryIndex(USequence source, string[] fieldNames, Type[] types, bool[] descending,
@@ -81,7 +82,9 @@ internal sealed partial class QueryIndex : IUIndex
             ResidentStaticRows = _static is DiskIndexEntries disk ? disk.ResidentRows : _static.Count,
             DiskBlockReads = (_static as DiskIndexEntries)?.BlockReads ?? 0,
             DiskDecodedRows = (_static as DiskIndexEntries)?.DecodedRows ?? 0,
-            DiskDirectoryEntries = (_static as DiskIndexEntries)?.DirectoryEntries ?? 0 };
+            DiskDirectoryEntries = (_static as DiskIndexEntries)?.DirectoryEntries ?? 0,
+            ExternalBuildRuns = _externalBuildRuns, ExternalBuildMergePasses = _externalBuildMergePasses,
+            ExternalBuildPeakRows = _externalBuildPeakRows };
     }
 
     internal void ValidateProjection<TKey>(string key)
@@ -131,10 +134,26 @@ internal sealed partial class QueryIndex : IUIndex
 
     public void Build()
     {
-        var entries = new List<IndexEntry>();
-        _source.Scan((offset, record) => { if (MakeEntry(record, offset) is { } entry) entries.Add(entry); return true; });
-        entries.Sort(Compare);
-        SetStatic(entries.ToArray());
+        void Scan(Action<IndexEntry> emit) => _source.Scan((offset, record) =>
+        {
+            if (MakeEntry(record, offset) is { } entry) emit(entry);
+            return true;
+        });
+        var builder = _checkpointStore?.ExternalBuilder(Compare);
+        if (builder != null)
+        {
+            SetStatic(builder.Build(Scan));
+            _externalBuildRuns = builder.InitialRuns;
+            _externalBuildMergePasses = builder.MergePasses;
+            _externalBuildPeakRows = builder.PeakBufferedRows;
+        }
+        else
+        {
+            var entries = new List<IndexEntry>();
+            Scan(entries.Add);
+            entries.Sort(Compare);
+            SetStatic(entries.ToArray());
+        }
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);
         _staticBuilds++;
         _delta.Clear();

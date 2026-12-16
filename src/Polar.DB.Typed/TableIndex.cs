@@ -81,4 +81,7 @@ public sealed record IndexStorageDiagnostics(int StaticRows, int DynamicRows, lo
     public long DiskBlockReads { get; init; }
     public long DiskDecodedRows { get; init; }
     public int DiskDirectoryEntries { get; init; }
+    public int ExternalBuildRuns { get; init; }
+    public int ExternalBuildMergePasses { get; init; }
+    public int ExternalBuildPeakRows { get; init; }
 }

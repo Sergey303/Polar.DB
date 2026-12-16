@@ -133,7 +133,7 @@ public sealed class TypedDiskIndexTests
             File.WriteAllBytes(file,bytes);
             using var reopened = Open(path,true);
             Assert.Equal(1,Assert.Single(reopened.Index("values").All().Page(0,10)).Id);
-            Assert.False(reopened.Index("values").Diagnostics().FileBacked);
+            Assert.True(reopened.Index("values").Diagnostics().FileBacked);
             Assert.Equal(1L,reopened.Index("values").Diagnostics().StaticBuilds);
             reopened.Index("values").Checkpoint();
             Assert.True(reopened.Index("values").Diagnostics().FileBacked);
