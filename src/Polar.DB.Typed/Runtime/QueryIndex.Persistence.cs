@@ -3,7 +3,7 @@ namespace Polar.DB.Typed.Runtime;
 internal sealed partial class QueryIndex
 {
     private QueryCheckpointStore? _checkpointStore;
-    private long _checkpointLoads, _replayedRows;
+    private long _checkpointLoads, _replayedRows, _directoryLoads, _verifiedRows;
 
     internal void ConfigureCheckpoint(QueryCheckpointStore store) => _checkpointStore = store;
 
@@ -47,6 +47,8 @@ internal sealed partial class QueryIndex
             _snapshot = null;
             _built = true;
             _checkpointLoads++;
+            if (checkpoint.DirectoryLoaded) _directoryLoads++;
+            _verifiedRows += checkpoint.VerifiedRows;
             _replayedRows += expected;
         }
         finally

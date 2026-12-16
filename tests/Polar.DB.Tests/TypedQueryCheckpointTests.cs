@@ -138,12 +138,16 @@ public sealed class TypedQueryCheckpointTests
             }
             string file = Directory.GetFiles(path,"*.qidx",SearchOption.AllDirectories).Single();
             File.WriteAllBytes(file + ".interrupted.tmp", new byte[12]);
-            using var reopened = Open(path, disk: disk);
-            var index = reopened.Index("gallery");
-            Assert.Equal(Item(0,99),Assert.Single(index.All().Page(0,10)));
-            Assert.Equal(1L,index.Diagnostics().CheckpointLoads);
-            Assert.Equal(0,index.Diagnostics().StaticRows);
-            Assert.Equal(1,index.Diagnostics().DynamicRows);
+            for(int round=0;round<2;round++)
+            {
+                using var reopened = Open(path, disk: disk);
+                var index = reopened.Index("gallery");
+                Assert.Equal(Item(0,99),Assert.Single(index.All().Page(0,10)));
+                Assert.Equal(1L,index.Diagnostics().CheckpointLoads);
+                Assert.Equal(0,index.Diagnostics().StaticRows);
+                Assert.Equal(1,index.Diagnostics().DynamicRows);
+                Assert.Equal(disk && round==1 ? 1L : 0L,index.Diagnostics().PersistentDirectoryLoads);
+            }
         }
         finally { Directory.Delete(path,true); }
     }

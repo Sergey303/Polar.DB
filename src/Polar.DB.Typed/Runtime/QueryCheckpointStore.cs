@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Polar.DB.Typed.Runtime;
 
-internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long Tail, long PhysicalCount, long[] RemovedRanks);
+internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long Tail, long PhysicalCount, long[] RemovedRanks, bool DirectoryLoaded = false, int VerifiedRows = 0);
 
 internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes,
     bool diskBacked = false)
@@ -42,6 +42,15 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             byte[] dataHash = QueryCheckpointCodec.ReadExact(reader, 32);
             if (!dataHash.AsSpan().SequenceEqual(QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail)))
                 return null;
+            // Reuse a previously validated directory only for the exact hashed payload.
+            if (diskBacked && !stale.Any(offset => offset < checkpointTail) &&
+                QueryBlockDirectory.Load(path + ".blocks", hash, (int)rows, file.Position,
+                    payloadEnd, checkpointTail, keyTypes, compare) is { } saved)
+            {
+                var cached = new DiskIndexEntries(file, keyTypes, (int)rows, saved.Positions, saved.Fences);
+                transferred = true;
+                return new(cached, checkpointTail, physical, [], DirectoryLoaded: true);
+            }
             var entries = diskBacked ? null : new IndexEntry[(int)rows];
             var directory = diskBacked ? new List<long>() : null;
             var fences = diskBacked ? new List<IndexEntry>() : null;
@@ -60,10 +69,12 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 if (entries != null) entries[i] = entry;
             }
             if (file.Position != payloadEnd) return null;
-            if (entries != null) return new(entries, checkpointTail, physical, removed.ToArray());
-            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, directory!.ToArray(), fences!.ToArray());
+            if (entries != null) return new(entries, checkpointTail, physical, removed.ToArray(), VerifiedRows: (int)rows);
+            var blocks = new QueryBlockDirectory(directory!.ToArray(), fences!.ToArray());
+            blocks.TrySave(path + ".blocks", hash, (int)rows);
+            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, blocks.Positions, blocks.Fences);
             transferred = true;
-            return new(backing, checkpointTail, physical, removed.ToArray());
+            return new(backing, checkpointTail, physical, removed.ToArray(), VerifiedRows: (int)rows);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or ArgumentException or OverflowException)
         {
