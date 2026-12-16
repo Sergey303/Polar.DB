@@ -92,7 +92,7 @@ internal sealed partial class QueryIndex : IUIndex
             DiskDirectoryEntries = (_static as DiskIndexEntries)?.DirectoryEntries ?? 0,
             ExternalBuildRuns = _externalBuildRuns, ExternalBuildMergePasses = _externalBuildMergePasses,
             ExternalBuildPeakRows = _externalBuildPeakRows,
-            PersistentDirectoryLoads = _directoryLoads, CheckpointVerifiedRows = _verifiedRows };
+            PersistentDirectoryLoads = _directoryLoads, CheckpointVerifiedRows = _verifiedRows, PersistentRankMapLoads = _rankMapLoads };
     }
 
     internal void ValidateProjection<TKey>(string key)

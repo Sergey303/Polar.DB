@@ -88,6 +88,7 @@ Important compatibility rule:
 - [Disk-backed query indexes](docs/INDEX_DISK_BACKED.md): bounded decoded blocks, unchanged checkpoints and sparse replay.
 - [External typed index build](docs/INDEX_EXTERNAL_BUILD.md): bounded sort batches and multi-pass merge.
 - [Persistent block directory](docs/INDEX_BLOCK_DIRECTORY.md): digest-bound sparse catalog and compatible reopen fast path.
+- [Sparse replacement/deletion replay](docs/INDEX_OFFSET_RANKS.md): fixed-width offset-to-rank sidecar and bounded probes.
 
 ## Benchmarks and generated artifacts
 

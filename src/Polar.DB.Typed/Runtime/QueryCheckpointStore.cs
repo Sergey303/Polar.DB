@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Polar.DB.Typed.Runtime;
 
-internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long Tail, long PhysicalCount, long[] RemovedRanks, bool DirectoryLoaded = false, int VerifiedRows = 0);
+internal sealed record QueryCheckpoint(IReadOnlyList<IndexEntry> Entries, long Tail, long PhysicalCount, long[] RemovedRanks, bool DirectoryLoaded = false, int VerifiedRows = 0, bool RankMapLoaded = false);
 
 internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] definition, Type[] keyTypes,
     bool diskBacked = false)
@@ -42,26 +42,47 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             byte[] dataHash = QueryCheckpointCodec.ReadExact(reader, 32);
             if (!dataHash.AsSpan().SequenceEqual(QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail)))
                 return null;
-            // Reuse a previously validated directory only for the exact hashed payload.
-            if (diskBacked && !stale.Any(offset => offset < checkpointTail) &&
-                QueryBlockDirectory.Load(path + ".blocks", hash, (int)rows, file.Position,
-                    payloadEnd, checkpointTail, keyTypes, compare) is { } saved)
+            // Both sidecars are derived from the exact fully validated payload.
+            long postingsStart = file.Position;
+            if (diskBacked && QueryBlockDirectory.Load(path + ".blocks", hash, (int)rows, postingsStart,
+                payloadEnd, checkpointTail, keyTypes, compare) is { } saved)
             {
-                var cached = new DiskIndexEntries(file, keyTypes, (int)rows, saved.Positions, saved.Fences);
-                transferred = true;
-                return new(cached, checkpointTail, physical, [], DirectoryLoaded: true);
+                var oldOffsets = stale.Where(offset => offset < checkpointTail)
+                    .Take(QueryOffsetRanks.MaxProbes + 1).ToArray();
+                bool needsRanks = oldOffsets.Length != 0;
+                long[]? removedRanks = !needsRanks ? [] :
+                    oldOffsets.Length <= Math.Max(64, rows / 256)
+                        ? QueryOffsetRanks.LoadRemoved(path + ".ranks", hash, (int)rows, checkpointTail, oldOffsets)
+                        : null;
+                if (removedRanks != null && QueryOffsetRanks.ValidateRemoved(reader, saved.Positions,
+                    keyTypes, removedRanks, stale))
+                {
+                    var cached = new DiskIndexEntries(file, keyTypes, (int)rows, saved.Positions, saved.Fences);
+                    transferred = true;
+                    return new(cached, checkpointTail, physical, removedRanks,
+                        DirectoryLoaded: true, RankMapLoaded: needsRanks);
+                }
+                file.Position = postingsStart;
             }
             var entries = diskBacked ? null : new IndexEntry[(int)rows];
             var directory = diskBacked ? new List<long>() : null;
             var fences = diskBacked ? new List<IndexEntry>() : null;
-            var offsets = new HashSet<long>();
+            var offsets = diskBacked ? null : new HashSet<long>();
+            var sortedOffsets = diskBacked ? new long[(int)rows] : null;
+            var sortedRanks = diskBacked ? new int[(int)rows] : null;
             var removed = new List<long>();
             IndexEntry? previous = null;
             for (int i = 0; i < (int)rows; i++)
             {
                 if (directory != null && i % DiskIndexEntries.BlockSize == 0) directory.Add(file.Position);
                 var entry = DiskIndexEntries.ReadEntry(reader, keyTypes);
-                if (entry.Offset < 8 || entry.Offset >= checkpointTail || !offsets.Add(entry.Offset)) return null;
+                if (entry.Offset < 8 || entry.Offset >= checkpointTail ||
+                    (offsets != null && !offsets.Add(entry.Offset))) return null;
+                if (sortedOffsets != null)
+                {
+                    sortedOffsets[i] = entry.Offset;
+                    sortedRanks![i] = i;
+                }
                 if (previous != null && compare(previous, entry) >= 0) return null;
                 if (fences != null && i % DiskIndexEntries.BlockSize == 0) fences.Add(entry);
                 if (stale.Contains(entry.Offset)) removed.Add(i);
@@ -70,6 +91,10 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             }
             if (file.Position != payloadEnd) return null;
             if (entries != null) return new(entries, checkpointTail, physical, removed.ToArray(), VerifiedRows: (int)rows);
+            Array.Sort(sortedOffsets!, sortedRanks!);
+            for (int i = 1; i < sortedOffsets!.Length; i++)
+                if (sortedOffsets[i - 1] == sortedOffsets[i]) return null;
+            QueryOffsetRanks.TrySave(path + ".ranks", hash, sortedOffsets, sortedRanks!);
             var blocks = new QueryBlockDirectory(directory!.ToArray(), fences!.ToArray());
             blocks.TrySave(path + ".blocks", hash, (int)rows);
             var backing = new DiskIndexEntries(file, keyTypes, (int)rows, blocks.Positions, blocks.Fences);

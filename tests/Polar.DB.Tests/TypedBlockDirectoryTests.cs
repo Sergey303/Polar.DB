@@ -112,7 +112,7 @@ public sealed class TypedBlockDirectoryTests
     }
 
     [Fact]
-    public void StaleVersionsRequireFullReplayAndCorruptPayloadIsNeverAccepted()
+    public void StaleVersionsReuseRankMapAndCorruptPayloadIsNeverAccepted()
     {
         string path=NewPath();
         var rows=Enumerable.Range(0,1000).Select(Item).ToDictionary(r=>r.Id);
@@ -129,8 +129,9 @@ public sealed class TypedBlockDirectoryTests
             using(var db=Open(path,true))
             {
                 var index=db.Index("value");var diag=index.Diagnostics();
-                Assert.Equal(0L,diag.PersistentDirectoryLoads);
-                Assert.Equal(800L,diag.CheckpointVerifiedRows);
+                Assert.Equal(1L,diag.PersistentDirectoryLoads);
+                Assert.Equal(1L,diag.PersistentRankMapLoads);
+                Assert.Equal(0L,diag.CheckpointVerifiedRows);
                 Assert.Equal(2,diag.RemovedStaticRows);
                 Assert.Equal(Ordered(rows.Values),index.All().Page(0,2000));
             }

@@ -86,4 +86,5 @@ public sealed record IndexStorageDiagnostics(int StaticRows, int DynamicRows, lo
     public int ExternalBuildPeakRows { get; init; }
     public long PersistentDirectoryLoads { get; init; }
     public long CheckpointVerifiedRows { get; init; }
+    public long PersistentRankMapLoads { get; init; }
 }
