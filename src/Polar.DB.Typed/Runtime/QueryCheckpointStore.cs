@@ -14,7 +14,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
     private const int Version = 2;
     private const int HeaderBytes = 4 + 4 + 32 + 8 + 8 + 32; // v1 minimum
 
-    internal QueryCheckpoint? Load(long count, long tail, Comparison<IndexEntry> compare, IReadOnlySet<long> stale)
+    internal QueryCheckpoint? Load(long count, long tail, Comparison<IndexEntry> compare, IReadOnlySet<long> stale, QueryPrefixVerification? verification = null)
     {
         if (!File.Exists(path)) return null;
         FileStream? file = null;
@@ -40,7 +40,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                 (physical == 0 && checkpointTail != 8) ||
                 ((physical == count) != (checkpointTail == tail))) return null;
             byte[] dataHash = QueryCheckpointCodec.ReadExact(reader, 32);
-            if (!dataHash.AsSpan().SequenceEqual(QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail)))
+            if (!dataHash.AsSpan().SequenceEqual((verification?.Hash(dataPath, checkpointTail) ?? QueryCheckpointCodec.HashDataPrefix(dataPath, checkpointTail))))
                 return null;
             // Both sidecars are derived from the exact fully validated payload.
             long postingsStart = file.Position;
@@ -111,7 +111,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
         }
     }
 
-    internal IReadOnlyList<IndexEntry> Save(IEnumerable<IndexEntry> source, int count, long tail, long physicalCount)
+    internal IReadOnlyList<IndexEntry> Save(IEnumerable<IndexEntry> source, int count, long tail, long physicalCount, QueryPrefixVerification? verification = null)
     {
         var entries = diskBacked ? null : source.ToArray();
         var directory = diskBacked ? new List<long>() : null;
@@ -119,7 +119,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            byte[] dataHash = QueryCheckpointCodec.HashDataPrefix(dataPath, tail);
+            byte[] dataHash = verification?.Hash(dataPath, tail) ?? QueryCheckpointCodec.HashDataPrefix(dataPath, tail);
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             using (var writer = new BinaryWriter(file, Encoding.UTF8, true))
             {

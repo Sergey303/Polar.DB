@@ -7,12 +7,12 @@ internal sealed partial class QueryIndex
 
     internal void ConfigureCheckpoint(QueryCheckpointStore store) => _checkpointStore = store;
 
-    internal void Open(int liveCount)
+    internal void Open(int liveCount, QueryPrefixVerification? verification = null)
     {
         // Identify stale postings during the existing verification scan,
         // without reading every disk block again for replay.
         var stale = _source.StalePrimarySnapshotOffsets.ToHashSet();
-        var checkpoint = _checkpointStore?.Load(_source.Count(), _source.LogicalTail, Compare, stale);
+        var checkpoint = _checkpointStore?.Load(_source.Count(), _source.LogicalTail, Compare, stale, verification);
         if (checkpoint == null)
         {
             Build();
@@ -58,7 +58,7 @@ internal sealed partial class QueryIndex
         }
     }
 
-    internal void Checkpoint(int liveCount)
+    internal void Checkpoint(int liveCount, QueryPrefixVerification? verification = null)
     {
         if (_checkpointStore == null) throw new InvalidOperationException("No checkpoint storage configured.");
         var snapshot = Snapshot();
@@ -66,7 +66,7 @@ internal sealed partial class QueryIndex
             throw new InvalidOperationException("Checkpoint live row count mismatch.");
         _source.Flush();
         SetStatic(_checkpointStore.Save(snapshot.Entries(0, snapshot.Count), snapshot.Count,
-            _source.LogicalTail, _source.Count()));
+            _source.LogicalTail, _source.Count(), verification));
         _delta.Clear();
         _removed.Clear();
         _snapshot = new IndexSnapshot(_static, Array.Empty<IndexEntry>(), Compare, ReadEntry, _fieldNames);

@@ -111,3 +111,5 @@ When finishing a repository change, report:
 - commit hash, if a commit was created;
 - tests run, or state clearly that tests were not run;
 - any compatibility or public API impact.
+
+- [Shared source-prefix verification](docs/INDEX_BATCH_VERIFICATION.md): gate-held batch preparation and checkpointing.

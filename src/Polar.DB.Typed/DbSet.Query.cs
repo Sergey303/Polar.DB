@@ -107,7 +107,7 @@ public sealed partial class DbSet<T>
         _queryDefinitions.Where(p => !IsPartialIndex(p.Key) && p.Value[0].Compute == null && p.Value[0].Name == field)
             .OrderBy(p => p.Value.Length).ThenBy(p => p.Key, StringComparer.Ordinal).FirstOrDefault().Key;
 
-    internal QueryIndex QueryIndexByName(string name)
+    internal QueryIndex QueryIndexByName(string name, QueryPrefixVerification? verification = null)
     {
         if (_queryIndexes.TryGetValue(name, out var found)) return found;
         if (!_queryDefinitions.TryGetValue(name, out var definition))
@@ -128,7 +128,7 @@ public sealed partial class DbSet<T>
         index.ConfigureCheckpoint(new QueryCheckpointStore(Path.Combine(_tablePath, checkpointName),
             Path.Combine(_tablePath, "data-00.bin"), fingerprint, definition.Select(f => f.Type).ToArray(), _diskBackedQueryIndexes || _diskBackedQueryIndexNames.Contains(name)));
         if (_hasVersionChangesSinceOpen) index.Build();
-        else index.Open(_liveCount);
+        else index.Open(_liveCount, verification);
         _queryIndexes.Add(name, index);
         UpdateActiveExternalKeyIndexes();
         return index;
