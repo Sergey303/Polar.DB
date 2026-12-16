@@ -16,12 +16,19 @@ internal sealed partial class QueryIndex : IUIndex
     private IReadOnlyList<IndexEntry> _static = Array.Empty<IndexEntry>();
     private IndexSnapshot? _snapshot;
     // Prepared selections can retain an older immutable backing across checkpoint.
-    private readonly List<WeakReference<DiskIndexEntries>> _diskBackings = new();
+    // Track the handle separately: the backing and its decoded keys may be
+    // collected, but disposal must not depend on when a file finalizer runs.
+    private readonly List<(WeakReference<DiskIndexEntries> Backing, IDisposable Handle)> _diskBackings = new();
 
     private void SetStatic(IReadOnlyList<IndexEntry> entries)
     {
-        _diskBackings.RemoveAll(r => !r.TryGetTarget(out _));
-        if (entries is DiskIndexEntries disk) _diskBackings.Add(new(disk));
+        for (int i = _diskBackings.Count - 1; i >= 0; i--)
+            if (!_diskBackings[i].Backing.TryGetTarget(out _))
+            {
+                _diskBackings[i].Handle.Dispose();
+                _diskBackings.RemoveAt(i);
+            }
+        if (entries is DiskIndexEntries disk) _diskBackings.Add((new(disk), disk.FileHandle));
         _static = entries;
     }
     private long _staticBuilds, _deltaPreparations;
@@ -188,7 +195,10 @@ internal sealed partial class QueryIndex : IUIndex
         _snapshot = null;
         _static = Array.Empty<IndexEntry>();
         foreach (var reference in _diskBackings)
-            if (reference.TryGetTarget(out var backing)) backing.Dispose();
+        {
+            if (reference.Backing.TryGetTarget(out var backing)) backing.Dispose();
+            else reference.Handle.Dispose();
+        }
         _diskBackings.Clear();
         _delta.Clear(); _removed.Clear(); _built = false;
     }

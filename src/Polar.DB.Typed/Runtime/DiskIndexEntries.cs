@@ -19,6 +19,7 @@ internal sealed class DiskIndexEntries : IReadOnlyList<IndexEntry>, IDisposable
     internal long DecodedRows { get; private set; }
     internal int ResidentRows => _blocks.Values.Sum(b => b.Entries.Length);
     internal int DirectoryEntries => _directory.Length;
+    internal IDisposable FileHandle => _reader.BaseStream;
     public int Count { get; }
 
     internal DiskIndexEntries(FileStream file, Type[] types, int count, long[] directory, IndexEntry[] fences)

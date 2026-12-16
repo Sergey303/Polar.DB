@@ -107,4 +107,26 @@ public sealed class TypedExternalIndexBuildTests
         }
         finally {Directory.Delete(path,true);}
     }
+    [Fact]
+    public void DisposeRemovesTemporaryBackingsEvenAfterOldSnapshotsAreCollected()
+    {
+        string path=NewPath();
+        try
+        {
+            using(var db=Open(path,true))
+            {
+                db.AddRange(Enumerable.Range(0,100).Select(Item));
+                var index=db.Index("values");
+                for(int i=0;i<4;i++)
+                {
+                    index.Rebuild();
+                    index.Checkpoint();
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
+            }
+            Assert.Empty(Scratch(path));
+        }
+        finally {Directory.Delete(path,true);}
+    }
 }
