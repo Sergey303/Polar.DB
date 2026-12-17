@@ -42,6 +42,8 @@ internal sealed class OffsetSelection
         }
     }
 
+    internal IEnumerable<IndexEntry>? CoveringEntries() => Snapshot?.Entries(_start, Count);
+
     internal IEnumerable<(long Offset, IComparable Key)>? CoveringKeys(string field)
     {
         if (Snapshot is not { } snapshot) return null;

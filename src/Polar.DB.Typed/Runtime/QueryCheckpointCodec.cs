@@ -84,6 +84,22 @@ internal static class QueryCheckpointCodec
         }
     }
 
+    internal static long EncodedKeyBytes(IComparable key)
+    {
+        if (key is string s)
+        {
+            int size = Encoding.UTF8.GetByteCount(s);
+            int prefix = 1;
+            for (uint remaining = (uint)size; remaining >= 128; remaining >>= 7) prefix++;
+            return (long)size + prefix;
+        }
+        return key switch
+        {
+            int => sizeof(int), long => sizeof(long), bool => sizeof(byte), Guid => 16,
+            _ => throw new InvalidDataException("Unsupported checkpoint key type.")
+        };
+    }
+
     internal static IComparable ReadKey(BinaryReader reader, Type type, long end)
     {
         if (type == typeof(int)) return reader.ReadInt32();

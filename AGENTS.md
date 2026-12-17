@@ -114,3 +114,5 @@ When finishing a repository change, report:
 
 - [Disk-backed prepared offset selections](docs/INDEX_DISK_SELECTION.md): explicit scratch lifetime, set operations and named ordering.
 - [Shared source-prefix verification](docs/INDEX_BATCH_VERIFICATION.md): gate-held batch preparation and checkpointing.
+
+- [Disk-backed scalar groups](docs/INDEX_DISK_GROUPS.md): external group sorting, paged disk catalog and revision-bound membership.

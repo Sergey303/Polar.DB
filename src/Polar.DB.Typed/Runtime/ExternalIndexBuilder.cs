@@ -16,7 +16,10 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
     internal int MergePasses { get; private set; }
     internal int PeakBufferedRows { get; private set; }
 
-    internal DiskIndexEntries Build(Action<Action<IndexEntry>> scan)
+    internal DiskIndexEntries Build(Action<Action<IndexEntry>> scan) => BuildCore(scan, null)!;
+    internal void BuildTo(Action<Action<IndexEntry>> scan, Action<IndexEntry> emit) => BuildCore(scan, emit);
+
+    private DiskIndexEntries? BuildCore(Action<Action<IndexEntry>> scan, Action<IndexEntry>? emit)
     {
         cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_scratch);
@@ -43,7 +46,14 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
                 pass++;
                 MergePasses++;
             }
-            result = Finish(pass, runs);
+            if (emit == null) result = Finish(pass, runs);
+            else
+            {
+                int count = 0;
+                Merge(pass, 0, runs, entry => { emit(entry); count++; });
+                if (count != _count) throw new InvalidDataException("External sort posting count changed.");
+                if (runs != 0) MergePasses++;
+            }
             return result;
         }
         finally

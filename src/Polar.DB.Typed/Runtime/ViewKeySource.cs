@@ -10,7 +10,7 @@ internal static class ViewKeyComparer
 }
 
 internal sealed record ViewKeySource(QueryDependencies Dependencies,
-    Func<OffsetSelection,ViewBudget,Dictionary<long,IComparable[]>> Read)
+    Func<OffsetSelection,ViewBudget,Dictionary<long,IComparable[]>> Read, string? ScalarField = null)
 {
     internal static ViewKeySource Scalar<T,TKey>(DbSet<T> table, Expression<Func<T,TKey>> field)
         where TKey : IComparable<TKey>, IComparable
@@ -26,7 +26,7 @@ internal sealed record ViewKeySource(QueryDependencies Dependencies,
                 if (key is not null) result.Add(offset,new IComparable[]{key});
             }
             return result;
-        });
+        }, name);
     }
 
     internal static ViewKeySource Related<T,TRight,TJoin,TKey>(DbSet<T> table,

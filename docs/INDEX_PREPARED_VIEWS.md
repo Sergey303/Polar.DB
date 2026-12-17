@@ -39,3 +39,5 @@ Default per-selection bound 1,000,000 rows, 20,000,000 logical work units (key v
 ## Verification
 
 TypedGroupedViewTests exercises distinct group membership, typed missing versus zero, hidden-right values excluded through caller filtering, ascending and descending groups, cross-group paging, min/max independent of direction, lexicographic order, stable logical tie after replacement, revision invalidation, counts and aggregate extrema, budgets and cancellation. TypedGroupedViewScaleTests checks 100,000 selected relations / 150,000 group occurrences against reference order, deep and repeated pages, and nested right dependency invalidation. No assertion of physical I/O measurements, persisted arbitrary orders, or Factograph integration.
+
+For explicit scalar-only external grouping see [disk-backed scalar groups](INDEX_DISK_GROUPS.md).
