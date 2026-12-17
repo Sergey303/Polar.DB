@@ -142,6 +142,8 @@ public sealed partial class DbSet<T>
             var snapshot = QueryIndexByName(complete).Snapshot();
             return new OffsetSelection(snapshot, 0, snapshot.Count);
         }
+        if (OffsetSpillScope.Current is { } spill)
+            return spill.StoreScan(emit => _owner.Active.Scan((offset, _) => { emit(offset); return true; }));
         var offsets = new List<long>();
         _owner.Active.Scan((offset, _) => { offsets.Add(offset); return true; });
         return new OffsetSelection(offsets.ToArray());

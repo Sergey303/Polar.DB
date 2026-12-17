@@ -51,6 +51,8 @@ public sealed partial class IndexSelection<T>
         right._table.ValidateProjectionField<TKey>(rightName);
         return new(_table, () =>
         {
+            if (OffsetSpillScope.Current != null)
+                throw new NotSupportedException("Disk preparation of joins is not supported.");
             var keys = right.ProjectCore<TKey>(rightName).Keys.ToHashSet();
             if (keys.Count == 0)
                 return anti ? Evaluate() : new OffsetSelection(Array.Empty<long>());

@@ -112,4 +112,5 @@ When finishing a repository change, report:
 - tests run, or state clearly that tests were not run;
 - any compatibility or public API impact.
 
+- [Disk-backed prepared offset selections](docs/INDEX_DISK_SELECTION.md): explicit scratch lifetime, set operations and named ordering.
 - [Shared source-prefix verification](docs/INDEX_BATCH_VERIFICATION.md): gate-held batch preparation and checkpointing.

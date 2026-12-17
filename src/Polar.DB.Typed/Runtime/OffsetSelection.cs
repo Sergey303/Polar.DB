@@ -8,7 +8,8 @@ internal sealed class OffsetSelection
     internal IndexSnapshot? Snapshot { get; }
     private IndexSnapshot? OrderSnapshot { get; }
     private readonly int _start;
-    private readonly long[]? _offsets;
+    private readonly IReadOnlyList<long>? _offsets;
+    internal DiskOffsetList? DiskOffsets => _offsets as DiskOffsetList;
     internal int Count { get; }
 
     internal OffsetSelection(IndexSnapshot snapshot, int start, int end)
@@ -19,11 +20,11 @@ internal sealed class OffsetSelection
         Count = end - start;
     }
 
-    internal OffsetSelection(long[] offsets, IndexSnapshot? order = null)
+    internal OffsetSelection(IReadOnlyList<long> offsets, IndexSnapshot? order = null)
     {
         OrderSnapshot = order;
         _offsets = offsets;
-        Count = offsets.Length;
+        Count = offsets.Count;
     }
 
     internal long At(int index) => Snapshot == null ? _offsets![index] : Snapshot.At(_start + index).Offset;
@@ -65,6 +66,9 @@ internal sealed class OffsetSelection
             return new OffsetSelection(Snapshot, begin, Math.Max(begin, Math.Min(_start + Count, other._start + other.Count)));
         }
 
+        if (OffsetSpillScope.Current is { } spill)
+            return spill.Combine(this, other, OffsetSetOperation.Intersect);
+
         var smaller = Count <= other.Count ? this : other;
         var larger = Count <= other.Count ? other : this;
         // For a very sparse selection, probe the contiguous larger range by rank
@@ -81,10 +85,12 @@ internal sealed class OffsetSelection
     }
 
     internal OffsetSelection Union(OffsetSelection other) =>
-        new(Offsets().Union(other.Offsets()).ToArray());
+        OffsetSpillScope.Current is { } spill ? spill.Combine(this, other, OffsetSetOperation.Union) :
+            new(Offsets().Union(other.Offsets()).ToArray());
 
     internal OffsetSelection Except(OffsetSelection other) =>
-        new(Offsets().Except(other.Offsets()).ToArray(), OrderSnapshot);
+        OffsetSpillScope.Current is { } spill ? spill.Combine(this, other, OffsetSetOperation.Except) :
+            new(Offsets().Except(other.Offsets()).ToArray(), OrderSnapshot);
 
     // Conservative initial heuristic: a rank probe reads a row and searches keys.
     private static bool PreferRankProbes(int candidates, int scanCount) =>
@@ -93,6 +99,7 @@ internal sealed class OffsetSelection
     internal OffsetSelection Order(IndexSnapshot? order)
     {
         if (order != null && ReferenceEquals(OrderSnapshot, order)) return this;
+        if (OffsetSpillScope.Current is { } spill) return spill.Order(this, order);
         if (order != null && !PreferRankProbes(Count, order.Count))
         {
             // Dense selections are cheaper as a key-only ordered membership scan.

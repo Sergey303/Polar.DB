@@ -33,6 +33,8 @@ public sealed partial class IndexSelection<T>
 
     private static OffsetSelection UnionValues<TKey>(QueryIndex index, TKey[] values) where TKey : IComparable
     {
+        if (OffsetSpillScope.Current is { } spill)
+            return spill.Unique(values.SelectMany(value => index.Equal(new IComparable[] { value }).Offsets()));
         var offsets = new HashSet<long>();
         foreach (TKey value in values)
             offsets.UnionWith(index.Equal(new IComparable[] { value }).Offsets());

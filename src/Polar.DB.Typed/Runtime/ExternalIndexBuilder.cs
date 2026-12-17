@@ -3,7 +3,8 @@ using System.Text;
 namespace Polar.DB.Typed.Runtime;
 
 /// <summary>Bounded posting batches and multi-pass merge. Only this build's scratch files are removed.</summary>
-internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparison<IndexEntry> compare)
+internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparison<IndexEntry> compare,
+    CancellationToken cancellation = default)
 {
     internal const int RunRows = 4096;
     internal const int FanIn = 16;
@@ -18,11 +19,13 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
 
     internal DiskIndexEntries Build(Action<Action<IndexEntry>> scan)
     {
+        cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_scratch);
         DiskIndexEntries? result = null;
         try
         {
             scan(Add);
+            cancellation.ThrowIfCancellationRequested();
             FlushRun();
             InitialRuns = _runs.Count;
             while (_runs.Count > FanIn)
@@ -54,6 +57,7 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
 
     private void Add(IndexEntry entry)
     {
+        cancellation.ThrowIfCancellationRequested();
         _count = checked(_count + 1);
         _buffer.Add(entry);
         PeakBufferedRows = Math.Max(PeakBufferedRows, _buffer.Count);
@@ -102,6 +106,7 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
             }
             while (queue.TryDequeue(out int i, out var entry))
             {
+                cancellation.ThrowIfCancellationRequested();
                 emit(entry);
                 Advance(i);
             }

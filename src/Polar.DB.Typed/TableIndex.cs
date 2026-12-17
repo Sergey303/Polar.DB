@@ -27,6 +27,8 @@ public sealed class TableIndex<T>
         return All().Add(() =>
         {
             var index = _table.QueryIndexByName(_name);
+            if (OffsetSpillScope.Current is { } spill)
+                return spill.Unique(captured.SelectMany(value => index.Equal(new IComparable[] { value }).Offsets()));
             var offsets = new HashSet<long>();
             foreach (var value in captured)
                 offsets.UnionWith(index.Equal(new IComparable[] { value }).Offsets());
