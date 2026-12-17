@@ -34,7 +34,7 @@ internal sealed record QueryBlockDirectory(long[] Positions, IndexEntry[] Fences
                 long position = reader.ReadInt64();
                 if (position < start || position >= end ||
                     (i == 0 ? position != start : position <= positions[i - 1])) return null;
-                var fence = DiskIndexEntries.ReadEntry(reader, types);
+                var fence = DiskIndexEntries.ReadEntry(reader, types, payloadEnd);
                 if (fence.Offset < 8 || fence.Offset >= tail ||
                     (i > 0 && compare(fences[i - 1], fence) >= 0)) return null;
                 positions[i] = position;

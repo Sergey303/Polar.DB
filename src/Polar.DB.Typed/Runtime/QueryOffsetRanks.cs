@@ -55,7 +55,7 @@ internal static class QueryOffsetRanks
     // Verify each hit against its actual posting. Read each touched block
     // at most once; missing offsets are legitimate in a partial index.
     internal static bool ValidateRemoved(BinaryReader reader, long[] positions, Type[] types,
-        long[] ranks, IReadOnlySet<long> stale)
+        long[] ranks, IReadOnlySet<long> stale, long payloadEnd)
     {
         try
         {
@@ -72,7 +72,7 @@ internal static class QueryOffsetRanks
                 }
                 while (next <= target)
                 {
-                    var entry = DiskIndexEntries.ReadEntry(reader, types);
+                    var entry = DiskIndexEntries.ReadEntry(reader, types, block + 1 < positions.Length ? positions[block + 1] : payloadEnd);
                     if (next == target && !stale.Contains(entry.Offset)) return false;
                     next++;
                 }

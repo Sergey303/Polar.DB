@@ -12,6 +12,7 @@ internal sealed class DiskIndexEntries : IReadOnlyList<IndexEntry>, IDisposable
     private readonly BinaryReader _reader;
     private readonly long[] _directory;
     private readonly Type[] _types;
+    private readonly long _postingsEnd;
     private readonly IndexEntry[] _fences;
     private readonly Dictionary<int, (IndexEntry[] Entries, long Stamp)> _blocks = new();
     private long _clock;
@@ -22,13 +23,14 @@ internal sealed class DiskIndexEntries : IReadOnlyList<IndexEntry>, IDisposable
     internal IDisposable FileHandle => _reader.BaseStream;
     public int Count { get; }
 
-    internal DiskIndexEntries(FileStream file, Type[] types, int count, long[] directory, IndexEntry[] fences)
+    internal DiskIndexEntries(FileStream file, Type[] types, int count, long[] directory, IndexEntry[] fences, long? postingsEnd = null)
     {
         _reader = new BinaryReader(file, Encoding.UTF8, false);
         _types = types;
         Count = count;
         _directory = directory;
         _fences = fences;
+        _postingsEnd = postingsEnd ?? file.Length;
     }
 
     public IndexEntry this[int index]
@@ -43,7 +45,10 @@ internal sealed class DiskIndexEntries : IReadOnlyList<IndexEntry>, IDisposable
                     _blocks.Remove(_blocks.MinBy(b => b.Value.Stamp).Key);
                 _reader.BaseStream.Position = _directory[block];
                 var entries = new IndexEntry[Math.Min(BlockSize, Count - block * BlockSize)];
-                for (int i = 0; i < entries.Length; i++) entries[i] = ReadEntry(_reader, _types);
+                long end = block + 1 < _directory.Length ? _directory[block + 1] : _postingsEnd;
+                for (int i = 0; i < entries.Length; i++) entries[i] = ReadEntry(_reader, _types, end);
+                if (_reader.BaseStream.Position != end)
+                    throw new InvalidDataException("Posting block length mismatch.");
                 cached = (entries, 0);
                 BlockReads++;
                 DecodedRows += entries.Length;
@@ -78,11 +83,13 @@ internal sealed class DiskIndexEntries : IReadOnlyList<IndexEntry>, IDisposable
         return start;
     }
 
-    internal static IndexEntry ReadEntry(BinaryReader reader, Type[] types)
+    internal static IndexEntry ReadEntry(BinaryReader reader, Type[] types, long end)
     {
         long offset = reader.ReadInt64();
         var keys = new IComparable[types.Length];
-        for (int i = 0; i < keys.Length; i++) keys[i] = QueryCheckpointCodec.ReadKey(reader, types[i]);
+        for (int i = 0; i < keys.Length; i++) keys[i] = QueryCheckpointCodec.ReadKey(reader, types[i], end);
+        if (reader.BaseStream.Position > end)
+            throw new InvalidDataException("Posting exceeds its payload boundary.");
         return new(keys, offset);
     }
 

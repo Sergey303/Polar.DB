@@ -84,7 +84,7 @@ internal static class QueryCheckpointCodec
         }
     }
 
-    internal static IComparable ReadKey(BinaryReader reader, Type type)
+    internal static IComparable ReadKey(BinaryReader reader, Type type, long end)
     {
         if (type == typeof(int)) return reader.ReadInt32();
         if (type == typeof(long)) return reader.ReadInt64();
@@ -93,7 +93,7 @@ internal static class QueryCheckpointCodec
         if (type == typeof(string))
         {
             int size = reader.Read7BitEncodedInt();
-            if (size < 0 || size > reader.BaseStream.Length - reader.BaseStream.Position)
+            if (size < 0 || size > end - reader.BaseStream.Position)
                 throw new InvalidDataException("Invalid checkpoint string length.");
             return Encoding.UTF8.GetString(ReadExact(reader, size));
         }
@@ -102,8 +102,8 @@ internal static class QueryCheckpointCodec
 
     internal static byte[] ReadExact(BinaryReader reader, int count)
     {
-        byte[] bytes = reader.ReadBytes(count);
-        if (bytes.Length != count) throw new EndOfStreamException();
+        byte[] bytes = new byte[count];
+        reader.BaseStream.ReadExactly(bytes);
         return bytes;
     }
 }

@@ -55,9 +55,9 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
                         ? QueryOffsetRanks.LoadRemoved(path + ".ranks", hash, (int)rows, checkpointTail, oldOffsets)
                         : null;
                 if (removedRanks != null && QueryOffsetRanks.ValidateRemoved(reader, saved.Positions,
-                    keyTypes, removedRanks, stale))
+                    keyTypes, removedRanks, stale, payloadEnd))
                 {
-                    var cached = new DiskIndexEntries(file, keyTypes, (int)rows, saved.Positions, saved.Fences);
+                    var cached = new DiskIndexEntries(file, keyTypes, (int)rows, saved.Positions, saved.Fences, payloadEnd);
                     transferred = true;
                     return new(cached, checkpointTail, physical, removedRanks,
                         DirectoryLoaded: true, RankMapLoaded: needsRanks);
@@ -75,7 +75,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             for (int i = 0; i < (int)rows; i++)
             {
                 if (directory != null && i % DiskIndexEntries.BlockSize == 0) directory.Add(file.Position);
-                var entry = DiskIndexEntries.ReadEntry(reader, keyTypes);
+                var entry = DiskIndexEntries.ReadEntry(reader, keyTypes, payloadEnd);
                 if (entry.Offset < 8 || entry.Offset >= checkpointTail ||
                     (offsets != null && !offsets.Add(entry.Offset))) return null;
                 if (sortedOffsets != null)
@@ -97,7 +97,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             QueryOffsetRanks.TrySave(path + ".ranks", hash, sortedOffsets, sortedRanks!);
             var blocks = new QueryBlockDirectory(directory!.ToArray(), fences!.ToArray());
             blocks.TrySave(path + ".blocks", hash, (int)rows);
-            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, blocks.Positions, blocks.Fences);
+            var backing = new DiskIndexEntries(file, keyTypes, (int)rows, blocks.Positions, blocks.Fences, payloadEnd);
             transferred = true;
             return new(backing, checkpointTail, physical, removed.ToArray(), VerifiedRows: (int)rows);
         }
@@ -146,7 +146,7 @@ internal sealed class QueryCheckpointStore(string path, string dataPath, byte[] 
             File.Move(temporary, path, overwrite: true);
             if (entries != null) return entries;
             var handle = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            try { return new DiskIndexEntries(handle, keyTypes, count, directory!.ToArray(), fences!.ToArray()); }
+            try { return new DiskIndexEntries(handle, keyTypes, count, directory!.ToArray(), fences!.ToArray(), handle.Length - QueryCheckpointCodec.DigestSize); }
             catch { handle.Dispose(); throw; }
         }
         finally

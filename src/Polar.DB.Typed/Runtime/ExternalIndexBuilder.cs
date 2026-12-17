@@ -9,9 +9,8 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
     internal const int RunRows = 4096;
     internal const int FanIn = 16;
     private readonly List<IndexEntry> _buffer = new(RunRows);
-    private readonly List<string> _runs = new();
     private readonly string _scratch = prefix + ".sort-" + Guid.NewGuid().ToString("N");
-    private int _next;
+    private int _runs;
     private int _count;
     internal int InitialRuns { get; private set; }
     internal int MergePasses { get; private set; }
@@ -27,30 +26,34 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
             scan(Add);
             cancellation.ThrowIfCancellationRequested();
             FlushRun();
-            InitialRuns = _runs.Count;
-            while (_runs.Count > FanIn)
+            InitialRuns = _runs;
+            int pass = 0, runs = _runs;
+            while (runs > FanIn)
             {
-                var next = new List<string>();
-                foreach (var batch in _runs.Chunk(FanIn))
+                int next = 0;
+                for (int start = 0; start < runs; start += FanIn)
                 {
-                    string path = NextPath();
-                    using (var stream = Create(path))
+                    int count = Math.Min(FanIn, runs - start);
+                    using (var stream = Create(RunPath(pass + 1, next++)))
                     using (var writer = new BinaryWriter(stream, Encoding.UTF8, false))
-                        Merge(batch, entry => Write(writer, entry));
-                    next.Add(path);
-                    foreach (string old in batch) File.Delete(old);
+                        Merge(pass, start, count, entry => Write(writer, entry));
+                    for (int i = 0; i < count; i++) File.Delete(RunPath(pass, start + i));
                 }
-                _runs.Clear();
-                _runs.AddRange(next);
+                runs = next;
+                pass++;
                 MergePasses++;
             }
-            result = Finish();
+            result = Finish(pass, runs);
             return result;
         }
         finally
         {
             _buffer.Clear();
-            try { Directory.Delete(_scratch, true); }
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(_scratch)) File.Delete(file);
+                Directory.Delete(_scratch);
+            }
             catch { result?.Dispose(); throw; }
         }
     }
@@ -64,7 +67,7 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
         if (_buffer.Count == RunRows) FlushRun();
     }
 
-    private string NextPath() => Path.Combine(_scratch, (_next++).ToString("D8"));
+    private string RunPath(int pass, int run) => Path.Combine(_scratch, $"{pass:D2}-{run:D8}");
     private static FileStream Create(string path) =>
         new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.SequentialScan);
 
@@ -72,11 +75,10 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
     {
         if (_buffer.Count == 0) return;
         _buffer.Sort(compare);
-        string path = NextPath();
+        string path = RunPath(0, _runs++);
         using (var stream = Create(path))
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, false))
             foreach (var entry in _buffer) Write(writer, entry);
-        _runs.Add(path);
         _buffer.Clear();
     }
 
@@ -86,23 +88,27 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
         foreach (var key in entry.Key) QueryCheckpointCodec.WriteKey(writer, key);
     }
 
-    private void Merge(IReadOnlyList<string> paths, Action<IndexEntry> emit)
+    private void Merge(int pass, int start, int count, Action<IndexEntry> emit)
     {
-        var readers = new List<BinaryReader>(paths.Count);
+        var readers = new BinaryReader?[count];
+        var ends = new long[count];
         var queue = new PriorityQueue<int, IndexEntry>(Comparer<IndexEntry>.Create(compare));
         void Advance(int i)
         {
-            var reader = readers[i];
-            if (reader.BaseStream.Position < reader.BaseStream.Length)
-                queue.Enqueue(i, DiskIndexEntries.ReadEntry(reader, types));
+            var reader = readers[i]!;
+            // Runs are immutable and exclusively owned by this build.
+            if (reader.BaseStream.Position < ends[i])
+                queue.Enqueue(i, DiskIndexEntries.ReadEntry(reader, types, ends[i]));
         }
         try
         {
-            foreach (string path in paths)
+            for (int i = 0; i < count; i++)
             {
-                readers.Add(new BinaryReader(new FileStream(path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, 64 * 1024, FileOptions.SequentialScan)));
-                Advance(readers.Count - 1);
+                var stream = new FileStream(RunPath(pass, start + i), FileMode.Open, FileAccess.Read,
+                    FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
+                readers[i] = new BinaryReader(stream);
+                ends[i] = stream.Length;
+                Advance(i);
             }
             while (queue.TryDequeue(out int i, out var entry))
             {
@@ -111,10 +117,10 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
                 Advance(i);
             }
         }
-        finally { foreach (var reader in readers) reader.Dispose(); }
+        finally { foreach (var reader in readers) reader?.Dispose(); }
     }
 
-    private DiskIndexEntries Finish()
+    private DiskIndexEntries Finish(int pass, int runs)
     {
         string path = _scratch + ".postings";
         var stream = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
@@ -126,7 +132,7 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
             int count = 0;
             using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
             {
-                Merge(_runs, entry =>
+                Merge(pass, 0, runs, entry =>
                 {
                     if (count % DiskIndexEntries.BlockSize == 0)
                     {
@@ -139,7 +145,7 @@ internal sealed class ExternalIndexBuilder(string prefix, Type[] types, Comparis
                 writer.Flush();
             }
             if (count != _count) throw new InvalidDataException("External sort posting count changed.");
-            if (_runs.Count != 0) MergePasses++;
+            if (runs != 0) MergePasses++;
             return new DiskIndexEntries(stream, types, count, directory.ToArray(), fences.ToArray());
         }
         catch { stream.Dispose(); throw; }
