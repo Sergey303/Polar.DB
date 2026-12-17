@@ -10,6 +10,10 @@ internal sealed class OffsetSpillScope : IDisposable
     private readonly List<DiskOffsetList> _owned = new();
     private readonly string _prefix;
     private readonly CancellationToken _cancellation;
+    private long _activeOffsetBytes;
+    internal long PeakOffsetBytes { get; private set; }
+    internal int ReleasedOffsetFiles { get; private set; }
+    internal string OrderStrategy { get; private set; } = "already-ordered";
 
     internal OffsetSpillScope(string directory, CancellationToken cancellation)
     {
@@ -23,17 +27,29 @@ internal sealed class OffsetSpillScope : IDisposable
     internal OffsetSelection Store(IEnumerable<long> values, bool sorted = false, IndexSnapshot? order = null)
     {
         var list = DiskOffsetList.Create(_prefix, values, sorted, _cancellation);
-        _owned.Add(list);
+        Own(list);
         return new OffsetSelection(list, order);
     }
-
     internal OffsetSelection StoreScan(Action<Action<long>> scan)
     {
         var list = DiskOffsetList.Create(_prefix, scan, false, _cancellation);
-        _owned.Add(list);
+        Own(list);
         return new OffsetSelection(list);
     }
 
+    private void Own(DiskOffsetList list)
+    {
+        _owned.Add(list);
+        _activeOffsetBytes += list.Bytes;
+        PeakOffsetBytes = Math.Max(PeakOffsetBytes, _activeOffsetBytes);
+    }
+    private void Release(OffsetSelection selection)
+    {
+        if (selection.DiskOffsets is not { } list || !_owned.Remove(list)) return;
+        _activeOffsetBytes -= list.Bytes;
+        ReleasedOffsetFiles++;
+        list.Dispose();
+    }
     internal OffsetSelection Unique(IEnumerable<long> offsets)
     {
         var builder = new ExternalIndexBuilder(_prefix, Array.Empty<Type>(), (a,b) => a.Offset.CompareTo(b.Offset), _cancellation);
@@ -58,14 +74,23 @@ internal sealed class OffsetSpillScope : IDisposable
         }
     }
 
-    private OffsetSelection Sorted(OffsetSelection source) =>
-        source.DiskOffsets is { Sorted: true } ? source : Unique(source.Offsets());
-
+    // Evaluation produces independently owned operands. Once a replacement is
+    // fully written, its input can no longer be reached by the query plan.
+    private OffsetSelection Sorted(OffsetSelection source)
+    {
+        if (source.DiskOffsets is { Sorted: true }) return source;
+        var result = Unique(source.Offsets());
+        Release(source);
+        return result;
+    }
     internal OffsetSelection Combine(OffsetSelection left, OffsetSelection right, OffsetSetOperation operation)
     {
         var a = Sorted(left);
-        var b = Sorted(right);
-        return Store(Merge(a.Offsets(), b.Offsets(), operation), sorted: true);
+        var b = ReferenceEquals(left, right) ? a : Sorted(right);
+        var result = Store(Merge(a.Offsets(), b.Offsets(), operation), sorted: true);
+        Release(a);
+        Release(b);
+        return result;
     }
 
     private IEnumerable<long> Merge(IEnumerable<long> left, IEnumerable<long> right, OffsetSetOperation op)
@@ -95,28 +120,26 @@ internal sealed class OffsetSpillScope : IDisposable
         }
     }
 
-    internal OffsetSelection Order(OffsetSelection selection, IndexSnapshot? order)
+    internal OffsetSelection Order(OffsetSelection selection, IndexSnapshot? order, bool? scan = null)
     {
-        if (order == null) return Sorted(selection);
-        // Sort by rank rather than keeping a dense membership hash set.
-        var builder = new ExternalIndexBuilder(_prefix, new[] { typeof(int) },
-            (a,b) => ((int)a.Key[0]).CompareTo((int)b.Key[0]), _cancellation);
-        using var sorted = builder.Build(emit =>
+        if (order == null)
         {
-            foreach (long offset in selection.Offsets())
-            {
-                _cancellation.ThrowIfCancellationRequested();
-                emit(new IndexEntry(new IComparable[] { order.Rank(offset) }, offset));
-            }
-        });
-        return Store(sorted.Select(e => e.Offset), order: order);
-    }
+            OrderStrategy = "physical-offset";
+            return Sorted(selection);
+        }
 
+        bool dense = scan ?? OffsetOrderSpill.PreferScan(selection.Count, order);
+        OrderStrategy = dense ? "index-scan-merge" : "rank-probes";
+        if (dense) selection = Sorted(selection);
+        using var sorted = new OffsetOrderSpill(_prefix, _cancellation).Sort(selection, order, dense);
+        var result = Store(sorted.Select(e => e.Offset), order: order);
+        Release(selection);
+        return result;
+    }
     internal void Detach(OffsetSelection selection)
     {
         if (selection.DiskOffsets is { } list) _owned.Remove(list);
     }
-
     public void Dispose()
     {
         _current = null;

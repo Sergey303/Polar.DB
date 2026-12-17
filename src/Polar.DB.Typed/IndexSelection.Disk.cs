@@ -18,14 +18,27 @@ public sealed partial class IndexSelection<T>
         // Some existing plans can return a materialized RAM list with an order.
         if (ordered.Snapshot == null && ordered.DiskOffsets == null)
             ordered = spill.Store(ordered.Offsets());
-        var result = new DiskPreparedSelection<T>(_table, ordered, _dependencies, _dependencies.Capture());
+        var diagnostics = new DiskSelectionDiagnostics(ordered.Count, ordered.DiskOffsets != null,
+            ordered.DiskOffsets?.Bytes ?? 0)
+        {
+            PeakOffsetBytes = spill.PeakOffsetBytes,
+            ReleasedOffsetFiles = spill.ReleasedOffsetFiles,
+            OrderStrategy = spill.OrderStrategy
+        };
+        var result = new DiskPreparedSelection<T>(_table, ordered, _dependencies, _dependencies.Capture(), diagnostics);
         spill.Detach(ordered);
         return result;
     });
 }
 
 /// <summary>Temporary offset storage; not a durable checkpoint or a query-result cache.</summary>
-public sealed record DiskSelectionDiagnostics(int Rows, bool FileBacked, long OffsetBytes);
+public sealed record DiskSelectionDiagnostics(int Rows, bool FileBacked, long OffsetBytes)
+{
+    /// <summary>Peak simultaneously owned offset payloads; excludes sorter runs and buffers.</summary>
+    public long PeakOffsetBytes { get; init; }
+    public int ReleasedOffsetFiles { get; init; }
+    public string OrderStrategy { get; init; } = "already-ordered";
+}
 
 /// <summary>Valid until a participating table mutates, or the selection is disposed.</summary>
 public sealed class DiskPreparedSelection<T> : IDisposable
@@ -34,16 +47,18 @@ public sealed class DiskPreparedSelection<T> : IDisposable
     private readonly OffsetSelection _selection;
     private readonly QueryDependencies _dependencies;
     private readonly long[] _revisions;
+    private readonly DiskSelectionDiagnostics _diagnostics;
     private readonly object _lifetime = new();
     private bool _disposed;
 
     internal DiskPreparedSelection(DbSet<T> table, OffsetSelection selection,
-        QueryDependencies dependencies, long[] revisions)
+        QueryDependencies dependencies, long[] revisions, DiskSelectionDiagnostics diagnostics)
     {
         _table = table;
         _selection = selection;
         _dependencies = dependencies;
         _revisions = revisions;
+        _diagnostics = diagnostics;
     }
 
     private TResult Read<TResult>(Func<TResult> read) => _dependencies.Execute(() =>
@@ -60,9 +75,7 @@ public sealed class DiskPreparedSelection<T> : IDisposable
     public IReadOnlyList<T> Page(long offset, int limit) =>
         Read(() => _table.ReadQueryPage(_selection, offset, limit));
     public IReadOnlyList<T> GetPage(long offset, int limit) => Page(offset, limit);
-    public DiskSelectionDiagnostics Diagnostics() => Read(() =>
-        new DiskSelectionDiagnostics(_selection.Count, _selection.DiskOffsets != null,
-            _selection.DiskOffsets?.Bytes ?? 0));
+    public DiskSelectionDiagnostics Diagnostics() => Read(() => _diagnostics);
 
     public void Dispose()
     {

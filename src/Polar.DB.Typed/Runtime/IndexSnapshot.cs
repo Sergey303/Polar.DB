@@ -36,6 +36,7 @@ internal sealed class IndexSnapshot
 
     internal int Count { get; }
     internal int StaticCount => _static.Count;
+    internal bool IsFileBacked => _static is DiskIndexEntries;
     internal int DynamicCount => _delta.Length;
     internal int RemovedCount => _removed.Length;
 
