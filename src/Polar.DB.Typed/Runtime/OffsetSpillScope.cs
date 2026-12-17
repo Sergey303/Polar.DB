@@ -52,25 +52,25 @@ internal sealed class OffsetSpillScope : IDisposable
     }
     internal OffsetSelection Unique(IEnumerable<long> offsets)
     {
-        var builder = new ExternalIndexBuilder(_prefix, Array.Empty<Type>(), (a,b) => a.Offset.CompareTo(b.Offset), _cancellation);
+        var builder = new FixedRunSorter<long>(_prefix, (a, b) => a.CompareTo(b), _cancellation);
         using var sorted = builder.Build(emit =>
         {
             foreach (long offset in offsets)
             {
                 _cancellation.ThrowIfCancellationRequested();
-                emit(new IndexEntry(Array.Empty<IComparable>(), offset));
+                emit(offset);
             }
         });
         return Store(Distinct(sorted), sorted: true);
     }
 
-    private static IEnumerable<long> Distinct(IEnumerable<IndexEntry> entries)
+    private static IEnumerable<long> Distinct(IEnumerable<long> entries)
     {
         long? last = null;
         foreach (var entry in entries)
         {
-            if (last != entry.Offset) yield return entry.Offset;
-            last = entry.Offset;
+            if (last != entry) yield return entry;
+            last = entry;
         }
     }
 

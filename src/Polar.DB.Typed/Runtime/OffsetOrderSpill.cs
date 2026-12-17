@@ -8,12 +8,12 @@ internal sealed class OffsetOrderSpill(string prefix, CancellationToken cancella
     internal static bool PreferScan(int count, IndexSnapshot order) =>
         count > 0 && (long)count * (order.IsFileBacked ? 8 : 2) >= order.Count;
 
-    private ExternalIndexBuilder Builder(Comparison<IndexEntry> compare) =>
-        new(prefix, new[] { typeof(int) }, compare, cancellation);
+    private FixedRunSorter<OffsetRank> Builder(Comparison<OffsetRank> compare) =>
+        new(prefix, compare, cancellation);
 
-    internal DiskIndexEntries Sort(OffsetSelection selection, IndexSnapshot order, bool scan)
+    internal FixedSortedRun<OffsetRank> Sort(OffsetSelection selection, IndexSnapshot order, bool scan)
     {
-        var ranks = Builder((a, b) => ((int)a.Key[0]).CompareTo((int)b.Key[0]));
+        var ranks = Builder((a, b) => a.Rank.CompareTo(b.Rank));
         if (!scan)
             return ranks.Build(emit =>
             {
@@ -52,6 +52,5 @@ internal sealed class OffsetOrderSpill(string prefix, CancellationToken cancella
         });
     }
 
-    private static IndexEntry Posting(long offset, int rank) =>
-        new(new IComparable[] { rank }, offset);
+    private static OffsetRank Posting(long offset, int rank) => new(offset, rank);
 }
