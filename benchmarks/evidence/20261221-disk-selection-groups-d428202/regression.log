@@ -1,0 +1,7 @@
+  Polar.DB -> /workspace/Polar.DB/src/Polar.DB/bin/Release/net5.0/Polar.DB.dll
+  Polar.DB.Typed -> /workspace/Polar.DB/src/Polar.DB.Typed/bin/Release/net10.0/Polar.DB.Typed.dll
+  Polar.DB.Tests -> /workspace/Polar.DB/tests/Polar.DB.Tests/bin/Release/net10.0/Polar.DB.Tests.dll
+Test run for /workspace/Polar.DB/tests/Polar.DB.Tests/bin/Release/net10.0/Polar.DB.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   482, Skipped:     0, Total:   482, Duration: 14 s - Polar.DB.Tests.dll (net10.0)

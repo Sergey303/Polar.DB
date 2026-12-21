@@ -115,3 +115,5 @@ and 499950 matched an independent analytical reference in 2.71, 0.56 and
 This is not a bound on process RSS or total scratch usage. An earlier run with
 both database and scratch on the mounted host filesystem was stopped during
 initial index creation; it did not measure query preparation.
+
+December 21 scale rerun on exact source d428202: [protocol, environment and raw results](../benchmarks/evidence/20261221-disk-selection-groups-d428202/README.md).
