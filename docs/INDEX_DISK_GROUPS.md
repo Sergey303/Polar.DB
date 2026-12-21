@@ -77,3 +77,5 @@ The same external view sorter orders by group, sort keys, and logical identity. 
 Work/row limits and cancellation cover projection and emission, but lazy index setup and individual disk seeks do not independently enforce a time limit. The final group payload excludes temporary lookup and sort files; no strict byte quota or measured peak live memory. Random lookups on remote/mounted disks may be expensive.
 
 Scale fixture: `POLAR_RELATED_SCALE=1 dotnet test tests/Polar.DB.Tests/Polar.DB.Tests.csproj -c Release --filter FullyQualifiedName~TypedDiskRelatedScaleTests --logger 'console;verbosity=detailed'`. 100,000 left rows, 240,000 right rows including duplicates, 160,001 groups, 180,000 memberships; verifies deep and first pages, distinct/occurrence counts, cleanup. Optional `POLAR_RELATED_SCRATCH` chooses scratch location.
+
+Related scale check (exact source 50c63ce): [reproduction and raw results](../benchmarks/evidence/20261221-related-views-50c63ce/README.md).

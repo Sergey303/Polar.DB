@@ -1,0 +1,20 @@
+Test run for /workspace/Polar.DB/tests/Polar.DB.Tests/bin/Release/net10.0/Polar.DB.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+/workspace/Polar.DB/tests/Polar.DB.Tests/bin/Release/net10.0/Polar.DB.Tests.dll
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 10.0.11)
+[xUnit.net 00:00:00.11]   Discovering: Polar.DB.Tests
+[xUnit.net 00:00:00.23]   Discovered:  Polar.DB.Tests
+[xUnit.net 00:00:00.24]   Starting:    Polar.DB.Tests
+[xUnit.net 00:00:13.98]   Finished:    Polar.DB.Tests
+  Passed Polar.DB.Tests.TypedDiskRelatedScaleTests.HighCardinalityRelatedOrderAndMemberships [13 s]
+  Standard Output Messages:
+ setup_ms=2242.123 left=100000 right=240000
+ mode=related_order rows=100000 prepare_ms=6216.317 deep_page_ms=2.210 alloc_mib=241.15 final_bytes=800000
+ mode=related_groups distinct=100000 occurrences=180000 groups=160001 prepare_ms=5190.945 deep_page_ms=1.442 alloc_mib=310.62 final_bytes=6080025
+
+
+
+Test Run Successful.
+Total tests: 1
+     Passed: 1
+ Total time: 14.6437 Seconds
