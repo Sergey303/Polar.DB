@@ -7,7 +7,7 @@ public sealed partial class IndexSelection<T>
 {
     /// <summary>Prepare an ordered selection with disk-backed offset set operations.
     /// Dispose the result when finished. A contiguous range can remain a zero-copy view.
-    /// Semi-joins and anti-joins are not supported in this mode.</summary>
+    /// Joins use external sorting for checkpoint-compatible keys.</summary>
     public DiskPreparedSelection<T> PrepareDiskBacked(string? scratchDirectory = null,
         CancellationToken cancellationToken = default) => _dependencies.Execute(() =>
     {

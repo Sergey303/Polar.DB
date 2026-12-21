@@ -51,8 +51,13 @@ public sealed partial class IndexSelection<T>
         right._table.ValidateProjectionField<TKey>(rightName);
         return new(_table, () =>
         {
-            if (OffsetSpillScope.Current != null)
-                throw new NotSupportedException("Disk preparation of joins is not supported.");
+            if (OffsetSpillScope.Current is { } spill)
+            {
+                var lhs = _plan == null ? _table.ProjectionOffsets(leftName) : Evaluate();
+                var rhs = right._plan == null ? right._table.ProjectionOffsets(rightName) : right.Evaluate();
+                return spill.Join(lhs, rhs, _table.ReadQueryKeys<TKey>(lhs, leftName, out _),
+                    right._table.ReadQueryKeys<TKey>(rhs, rightName, out _), anti);
+            }
             var keys = right.ProjectCore<TKey>(rightName).Keys.ToHashSet();
             if (keys.Count == 0)
                 return anti ? Evaluate() : new OffsetSelection(Array.Empty<long>());

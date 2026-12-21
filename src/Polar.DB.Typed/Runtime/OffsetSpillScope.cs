@@ -3,7 +3,7 @@ namespace Polar.DB.Typed.Runtime;
 internal enum OffsetSetOperation { Intersect, Union, Except }
 
 /// <summary>Only active during a synchronous, gate-held explicit disk preparation.</summary>
-internal sealed class OffsetSpillScope : IDisposable
+internal sealed partial class OffsetSpillScope : IDisposable
 {
     [ThreadStatic] private static OffsetSpillScope? _current;
     internal static OffsetSpillScope? Current => _current;

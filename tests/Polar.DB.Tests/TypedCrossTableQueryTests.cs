@@ -45,7 +45,12 @@ public sealed class TypedCrossTableQueryTests
             Assert.Empty(gallery.SemiJoin(r => r.Target, properties.Index("property").Equal("none"), p => p.Resource).Page(0,10));
             Assert.Equal(4L, gallery.AntiJoin(r => r.Target,properties.Index("property").Equal("none"),p => p.Resource).Count());
             var prepared = semi.Prepare();
+            using var disk = semi.PrepareDiskBacked(path);
+            Assert.Equal(prepared.Page(0, 3), disk.Page(0, 3));
+            using var excluded = anti.PrepareDiskBacked(path);
+            Assert.Equal(anti.Page(0, 3), excluded.Page(0, 3));
             properties.Append(new Property(5,"b","date",1980));
+            Assert.Throws<InvalidOperationException>(() => disk.Count());
             Assert.Throws<InvalidOperationException>(() => prepared.Count());
             Assert.Equal(new[] { 3,2,1 }, semi.Page(0,10).Select(r => r.Id));
             // A separate set of right witnesses differs from AND on a single row.

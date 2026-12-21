@@ -14,8 +14,7 @@ The explicit synchronous mode supports a direct scalar grouping field and up to
 eight scalar view sort fields, using the same ordinal comparison, per-field
 direction, missing-last rule and primary logical key tie-break as the RAM view.
 Supported key types (including identity) are int, long, bool, Guid and string.
-Related ordering and selection joins are rejected; related grouping stays on the
-existing RAM API. There is no automatic mode switch. Scalar groups have exactly
+Related ordering is rejected; related grouping stays on the existing RAM API. Selection joins use the disk preparation path for supported key types. There is no automatic mode switch. Scalar groups have exactly
 one occurrence per selected row, so DistinctCount equals OccurrenceCount.
 GroupCount is the number of groups, not the number of rows.
 

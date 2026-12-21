@@ -27,6 +27,8 @@ public sealed class TypedDiskSelectionTests
             var first = db.Index("group").In(new[] { 0, 1, 1 });
             var second = db.Query().In(x => x.Group, new[] { 1, 2, 2 });
             var queries = new[] { first.Intersect(second), first.Union(second), first.Except(second),
+                first.SemiJoin(x => x.Group, second, x => x.Group),
+                first.AntiJoin(x => x.Group, second, x => x.Group),
                 first.Except(first), first.Union(second).Except(db.Index("group").Equal(1)) };
             foreach (var query in queries)
             {
@@ -45,8 +47,6 @@ public sealed class TypedDiskSelectionTests
                     Assert.Empty(Directory.EnumerateFileSystemEntries(scratch));
                 }
             }
-            Assert.Throws<NotSupportedException>(() => first.SemiJoin(x => x.Group, second, x => x.Group)
-                .PrepareDiskBacked(scratch));
             Assert.Empty(Directory.EnumerateFileSystemEntries(scratch));
             using var range = db.Index("group").Equal(1).PrepareDiskBacked(scratch);
             Assert.False(range.Diagnostics().FileBacked);

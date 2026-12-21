@@ -49,8 +49,7 @@ The result is revision-bound exactly like Prepare(), not a persistent cache/chec
 - Cancellation is cooperative in the spill scan, sort and merge; underlying lazy
   index initialization is not independently cancellable by this API.
 
-SemiJoin/AntiJoin are explicitly rejected in this mode; join key dictionaries,
-grouping, related-order prepared views and persistent result caches are separate work.
+SemiJoin/AntiJoin support checkpoint-compatible keys in disk preparation. An external sort orders both sides by key and places right witnesses before left rows for each equal key; a single streaming witness detects membership without a right-key hash set. Right duplicates do not multiply left rows. Related-order prepared views and persistent result caches remain separate work.
 The public API is additive and the persisted table/index formats are unchanged.
 
 
