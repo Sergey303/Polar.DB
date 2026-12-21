@@ -69,8 +69,9 @@ public sealed class TypedDiskGroupTests
             Assert.Throws<InvalidOperationException>(() => plain.GroupByDiskBacked(x => x.Category, scratchDirectory: scratch, maxRows: 2));
             Assert.Throws<InvalidOperationException>(() => plain.GroupByDiskBacked(x => x.Category, scratchDirectory: scratch, maxWork: 13000));
             Assert.Throws<OperationCanceledException>(() => plain.GroupByDiskBacked(x => x.Category, scratchDirectory: scratch, cancellation: new(true)));
-            Assert.Throws<NotSupportedException>(() => plain.OrderByRelated(x => x.Id, first, x => x.Id, x => x.Score, RelatedReduction.Min)
-                .GroupByDiskBacked(x => x.Category, scratchDirectory: scratch));
+            var related = plain.OrderByRelated(x => x.Id, first, x => x.Id, x => x.Score, RelatedReduction.Min);
+            using (var group = related.GroupByDiskBacked(x => x.Category, scratchDirectory: scratch))
+                Assert.Equal(related.GroupBy(x => x.Category).Page(0, 50).Items, group.Page(0, 50).Items);
             Assert.Empty(Directory.EnumerateFileSystemEntries(scratch));
             using var stale = plain.GroupByDiskBacked(x => x.Category, scratchDirectory: scratch);
             db.Append(new Row(20000, "а", 5, 0));

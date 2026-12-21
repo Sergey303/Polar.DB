@@ -1,4 +1,4 @@
-# Disk-backed scalar groups
+# Disk-backed scalar and related groups
 
 ```csharp
 using var groups = selection.View().OrderBy(x => x.Date, descending: true)
@@ -14,7 +14,7 @@ The explicit synchronous mode supports a direct scalar grouping field and up to
 eight scalar view sort fields, using the same ordinal comparison, per-field
 direction, missing-last rule and primary logical key tie-break as the RAM view.
 Supported key types (including identity) are int, long, bool, Guid and string.
-Related ordering is rejected; related grouping stays on the existing RAM API. Selection joins use the disk preparation path for supported key types. There is no automatic mode switch. Scalar groups have exactly
+Related ordering and related grouping use a separate, temporary disk lookup; see [related projections](#related-projections). Selection joins use the disk preparation path for supported key types. There is no automatic mode switch. Scalar groups have exactly
 one occurrence per selected row, so DistinctCount equals OccurrenceCount.
 GroupCount is the number of groups, not the number of rows.
 
@@ -44,7 +44,7 @@ initialization precede the row check. No strict byte limit or peak RSS guarantee
 
 Tests: scalar RAM/disk parity, mixed keys and directions, covering and raw
 projections, composed selections, mutation invalidation, empty and out-of-range
-pages, budgets, cancellation, rejected related order and deterministic cleanup.
+pages, budgets, cancellation, related order and deterministic cleanup.
 The high-cardinality fixture has two rows per group and validates catalog and
 member pages at the end. Opt in to a million rows (500,000 groups):
 
@@ -61,3 +61,19 @@ The final three-row page took 16.43 ms. Thread allocation was 877.64 MiB
 cumulative, not peak live memory. Runs overlapped briefly and timings
 are host/filesystem-specific. Both scale checks passed; full Release
 regression after the final change: 482/482.
+
+## Related projections
+
+```csharp
+var view = links.View().OrderByRelated(l => l.Target, values, v => v.Target, v => v.Year, RelatedReduction.Min);
+using var ordered = view.PrepareDiskBacked(scratch);
+using var groups = view.GroupByRelatedDiskBacked(l => l.Target, values, v => v.Target, v => v.Year, scratchDirectory: scratch);
+```
+
+For each related source, externally sort right `(join,value)` pairs and remove duplicate pairs streamingly. A 32-byte directory entry per distinct join key stores key position and first, last, and end positions of the encoded distinct values. The directory and values are on disk; binary search resolves a join key. MIN/MAX accesses a single endpoint; grouping streams each distinct value or emits one missing membership. Only one last-key range is cached. Independent related source occurrences build separate lookups; no cross-source reuse yet.
+
+The same external view sorter orders by group, sort keys, and logical identity. Mixed scalar/related sort keys and directions retain RAM semantics. Missing is last even descending; duplicate right values never multiply occurrences, but multiple distinct values produce multiple memberships. DistinctCount is the left selection count, OccurrenceCount is the number of memberships. All dependency revisions invalidate results. Temporary lookup files are closed before returning the prepared result.
+
+Work/row limits and cancellation cover projection and emission, but lazy index setup and individual disk seeks do not independently enforce a time limit. The final group payload excludes temporary lookup and sort files; no strict byte quota or measured peak live memory. Random lookups on remote/mounted disks may be expensive.
+
+Scale fixture: `POLAR_RELATED_SCALE=1 dotnet test tests/Polar.DB.Tests/Polar.DB.Tests.csproj -c Release --filter FullyQualifiedName~TypedDiskRelatedScaleTests --logger 'console;verbosity=detailed'`. 100,000 left rows, 240,000 right rows including duplicates, 160,001 groups, 180,000 memberships; verifies deep and first pages, distinct/occurrence counts, cleanup. Optional `POLAR_RELATED_SCRATCH` chooses scratch location.

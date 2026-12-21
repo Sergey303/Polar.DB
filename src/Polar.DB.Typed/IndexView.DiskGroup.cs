@@ -5,41 +5,31 @@ namespace Polar.DB.Typed;
 
 public sealed partial class IndexView<T>
 {
-    /// <summary>Prepare scalar groups with external sorting and an on-disk group catalog.
-    /// Related ordering is not supported. Dispose the result after paging.</summary>
+    /// <summary>Prepare scalar groups with external sorting and an on-disk group catalog.</summary>
     public DiskPreparedGroups<T,TKey> GroupByDiskBacked<TKey>(Expression<Func<T,TKey>> field,
         bool descending = false, string? scratchDirectory = null, int maxRows = 1_000_000,
         long maxWork = 20_000_000, CancellationToken cancellation = default)
-        where TKey : IComparable<TKey>, IComparable
+        where TKey : IComparable<TKey>, IComparable =>
+        GroupDisk<TKey>(ViewKeySource.Scalar(_table, field), descending, scratchDirectory, maxRows, maxWork, cancellation);
+
+    /// <summary>Prepare distinct related group memberships; rows without a value enter the missing group.</summary>
+    public DiskPreparedGroups<T,TKey> GroupByRelatedDiskBacked<TRight,TJoin,TKey>(
+        Expression<Func<T,TJoin>> leftField, IndexSelection<TRight> right,
+        Expression<Func<TRight,TJoin>> rightField, Expression<Func<TRight,TKey>> valueField,
+        bool descending = false, string? scratchDirectory = null, int maxRows = 1_000_000,
+        long maxWork = 20_000_000, CancellationToken cancellation = default)
+        where TJoin : IComparable<TJoin>, IComparable where TKey : IComparable<TKey>, IComparable =>
+        GroupDisk<TKey>(ViewKeySource.Related(_table, leftField, right, rightField, valueField),
+            descending, scratchDirectory, maxRows, maxWork, cancellation);
+
+    private DiskPreparedGroups<T,TKey> GroupDisk<TKey>(ViewKeySource group, bool descending, string? scratchDirectory,
+        int maxRows, long maxWork, CancellationToken cancellation) where TKey : IComparable<TKey>, IComparable
     {
         var budget = NewBudget(maxRows, maxWork, cancellation);
-        string name = IndexDefinition<T>.FieldName(field);
-        _table.ValidateProjectionField<TKey>(name);
-        if (_sorts.Any(s => s.Source.ScalarField == null))
-            throw new NotSupportedException("Disk grouping does not support related ordering.");
-        string[] names = new[] { name }.Concat(_sorts.Select(s => s.Source.ScalarField!))
-            .Append(_table.ViewIdentityField).ToArray();
-        Type[] fieldTypes = names.Select(_table.ViewFieldType).ToArray();
-        if (fieldTypes.Any(t => !QueryCheckpointCodec.SupportsKeyType(t)))
-            throw new NotSupportedException("Disk grouping requires supported checkpoint key types.");
-        var types = fieldTypes.SelectMany(t => new[] { typeof(bool), t }).ToArray();
-        var defaults = fieldTypes.Select(t => (IComparable)(t == typeof(string) ? "" : Activator.CreateInstance(t)!)).ToArray();
-        bool[] directions = new[] { descending }.Concat(_sorts.Select(s => s.Descending)).Append(false).ToArray();
-        int Compare(IndexEntry a, IndexEntry b)
-        {
-            for (int i = 0; i < directions.Length; i++)
-            {
-                int pos = i * 2;
-                int c = ((bool)a.Key[pos]).CompareTo((bool)b.Key[pos]);
-                if (c != 0) return c; // Missing is always last.
-                if ((bool)a.Key[pos]) continue;
-                c = Math.Sign(ViewKeyComparer.Compare(a.Key[pos + 1], b.Key[pos + 1]));
-                if (c != 0) return directions[i] ? -c : c;
-            }
-            return a.Offset.CompareTo(b.Offset);
-        }
+        var projection = new DiskProjection(_table, _sorts, group, descending);
+        var dependencies = _dependencies.Combine(group.Dependencies);
         string directory = scratchDirectory ?? Path.GetTempPath();
-        return _dependencies.Execute(() =>
+        return dependencies.Execute(() =>
         {
             using var spill = new OffsetSpillScope(directory, cancellation);
             var selection = _evaluate();
@@ -48,23 +38,12 @@ public sealed partial class IndexView<T>
             var store = new DiskGroupStore<TKey>(prefix, descending);
             try
             {
-                var builder = new ExternalIndexBuilder(prefix, types, Compare, cancellation);
+                var builder = new ExternalIndexBuilder(prefix, projection.Types, projection.Compare, cancellation);
                 store.Build(consume => builder.BuildTo(emit =>
-                {
-                    foreach (var entry in _table.ReadDiskViewKeys(selection, names))
-                    {
-                        budget.Visit(names.Length + 1);
-                        var keys = new IComparable[types.Length];
-                        for (int i = 0; i < names.Length; i++)
-                        {
-                            keys[i * 2] = entry.Key[i] == null;
-                            keys[i * 2 + 1] = entry.Key[i] ?? defaults[i];
-                        }
-                        emit(new(keys, entry.Offset));
-                    }
-                }, consume), cancellation);
-                if (store.Count != selection.Count) throw new InvalidDataException("Scalar group membership count changed.");
-                return new DiskPreparedGroups<T,TKey>(_table, _dependencies, _dependencies.Capture(), store);
+                    projection.Emit(selection, prefix, budget, cancellation, emit), consume), cancellation);
+                if (store.Count < selection.Count || group.OpenRelated == null && store.Count != selection.Count)
+                    throw new InvalidDataException("Group membership count changed.");
+                return new DiskPreparedGroups<T,TKey>(_table, dependencies, dependencies.Capture(), store, selection.Count);
             }
             catch { store.Dispose(); throw; }
         });

@@ -49,7 +49,7 @@ The result is revision-bound exactly like Prepare(), not a persistent cache/chec
 - Cancellation is cooperative in the spill scan, sort and merge; underlying lazy
   index initialization is not independently cancellable by this API.
 
-SemiJoin/AntiJoin support checkpoint-compatible keys in disk preparation. An external sort orders both sides by key and places right witnesses before left rows for each equal key; a single streaming witness detects membership without a right-key hash set. Right duplicates do not multiply left rows. Related-order prepared views and persistent result caches remain separate work.
+SemiJoin/AntiJoin support checkpoint-compatible keys in disk preparation. An external sort orders both sides by key and places right witnesses before left rows for each equal key; a single streaming witness detects membership without a right-key hash set. Right duplicates do not multiply left rows. Related-order prepared views use the disk projection path described below; persistent result caches remain separate work.
 The public API is additive and the persisted table/index formats are unchanged.
 
 
@@ -120,7 +120,7 @@ December 21 scale rerun on exact source d428202: [protocol, environment and raw 
 
 ## Scalar view ordering and page size
 
-`selection.View().OrderBy(x => x.Score, true).OrderBy(x => x.Id).PrepareDiskBacked(scratchDirectory)` externally sorts scalar fields even without a matching named ordering index. It writes an 8-byte offset per result, uses bounded external runs, preserves missing-last semantics and logical identity tie-breaking, and invalidates on a dependency revision change. Related ordering remains unsupported in this disk path.
+`selection.View().OrderBy(x => x.Score, true).OrderBy(x => x.Id).PrepareDiskBacked(scratchDirectory)` externally sorts scalar fields even without a matching named ordering index. It writes an 8-byte offset per result, uses bounded external runs, preserves missing-last semantics and logical identity tie-breaking, and invalidates on a dependency revision change. Related ordering is supported through `OrderByRelated(...).PrepareDiskBacked(...)`; [related lookup and grouping design](INDEX_DISK_GROUPS.md#related-projections).
 
 The application minimum page granularity is five items (e.g. 5, 10, 25, 50, 100 for mobile/desktop); the library supports any nonnegative limit and offset, so no artificial alignment restriction is imposed. The final page can be shorter. Regression tests compare these sizes against RAM ordering and group catalogs, including deep/out-of-range pages.
 

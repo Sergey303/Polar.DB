@@ -3,18 +3,19 @@ using Polar.DB.Typed.Runtime;
 
 namespace Polar.DB.Typed;
 
-/// <summary>Revision-bound disk-backed scalar group catalog and membership pages.</summary>
+/// <summary>Revision-bound disk-backed group catalog and membership pages.</summary>
 public sealed class DiskPreparedGroups<T,TKey> : IDisposable where TKey : IComparable<TKey>, IComparable
 {
     private readonly DbSet<T> _table;
     private readonly QueryDependencies _dependencies;
     private readonly long[] _revisions;
     private readonly DiskGroupStore<TKey> _store;
+    private readonly long _distinct;
     private readonly object _lifetime = new();
     private bool _disposed;
 
-    internal DiskPreparedGroups(DbSet<T> table, QueryDependencies dependencies, long[] revisions, DiskGroupStore<TKey> store)
-    { _table = table; _dependencies = dependencies; _revisions = revisions; _store = store; }
+    internal DiskPreparedGroups(DbSet<T> table, QueryDependencies dependencies, long[] revisions, DiskGroupStore<TKey> store, long distinct)
+    { _table = table; _dependencies = dependencies; _revisions = revisions; _store = store; _distinct = distinct; }
 
     private TResult Read<TResult>(Func<TResult> read) => _dependencies.Execute(() =>
     {
@@ -26,8 +27,8 @@ public sealed class DiskPreparedGroups<T,TKey> : IDisposable where TKey : ICompa
         }
     });
 
-    public long DistinctCount => Read(() => (long)_store.Count);
-    public long OccurrenceCount => DistinctCount;
+    public long DistinctCount => Read(() => _distinct);
+    public long OccurrenceCount => Read(() => (long)_store.Count);
     public long GroupCount => Read(() => (long)_store.GroupCount);
     public long ScratchBytes => Read(() => _store.Bytes);
 
@@ -72,7 +73,7 @@ public sealed class DiskPreparedGroups<T,TKey> : IDisposable where TKey : ICompa
                 for (int i = 0; i < take; i++, written++) result[written] = new(key, rows[written]);
             }
         }
-        return new GroupedIndexPage<T,TKey>(_store.Count, _store.Count, offset, result);
+        return new GroupedIndexPage<T,TKey>(_distinct, _store.Count, offset, result);
     });
 
     private IReadOnlyList<T> ReadRows(long start, int count) =>
