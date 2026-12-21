@@ -1,0 +1,10 @@
+Linux rdc-project 6.18.33.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun 18 21:54:43 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+CPU(s):                                  12
+Model name:                              12th Gen Intel(R) Core(TM) i5-12400
+               total        used        free      shared  buff/cache   available
+Mem:           22016       16414         206        1359        7045        5602
+Swap:           6144         940        5203
+Filesystem     Type  1K-blocks      Used Available Use% Mounted on
+tmpfs          tmpfs   2097152    366440   1730712  18% /tmp
+D:\            9p    243432444 242143128   1289316 100% /workspace
+10.0.400

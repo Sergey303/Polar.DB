@@ -125,3 +125,5 @@ December 21 scale rerun on exact source d428202: [protocol, environment and raw 
 The application minimum page granularity is five items (e.g. 5, 10, 25, 50, 100 for mobile/desktop); the library supports any nonnegative limit and offset, so no artificial alignment restriction is imposed. The final page can be shorter. Regression tests compare these sizes against RAM ordering and group catalogs, including deep/out-of-range pages.
 
 Release regression after adding scalar ordering and mobile-size group paging: 484/484 tests passed on SDK 10.0.400.
+
+Comparative pilot: [SQLite paging pilot](../benchmarks/evidence/20261221-disk-page-sqlite-ee0e80c/README.md) (source ee0e80c).
