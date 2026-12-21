@@ -47,6 +47,13 @@ public sealed class TypedDiskGroupTests
                     Assert.Equal(expected.Groups(), actual.Groups(0, 20));
                     Assert.Equal(expected.Page(0, 20000).Items, actual.Page(0, 20000).Items);
                     Assert.Equal(expected.Page(2999, 77).Items, actual.Page(2999, 77).Items);
+                    foreach (int size in new[] { 5, 10, 25, 50, 100 })
+                    {
+                        Assert.Equal(expected.Groups().Skip(5).Take(size), actual.Groups(5, size));
+                        Assert.Equal(expected.Page(5120, size).Items, actual.Page(5120, size).Items);
+                        foreach (var group in expected.Groups())
+                            Assert.Equal(expected.Page(group.Key, 5, size), actual.Page(group.Key, 5, size));
+                    }
                     foreach (var g in expected.Groups())
                         Assert.Equal(expected.Page(g.Key, 10, 33), actual.Page(g.Key, 10, 33));
                     Assert.Empty(actual.Groups(long.MaxValue, 5));

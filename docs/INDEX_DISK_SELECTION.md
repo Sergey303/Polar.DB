@@ -117,3 +117,11 @@ both database and scratch on the mounted host filesystem was stopped during
 initial index creation; it did not measure query preparation.
 
 December 21 scale rerun on exact source d428202: [protocol, environment and raw results](../benchmarks/evidence/20261221-disk-selection-groups-d428202/README.md).
+
+## Scalar view ordering and page size
+
+`selection.View().OrderBy(x => x.Score, true).OrderBy(x => x.Id).PrepareDiskBacked(scratchDirectory)` externally sorts scalar fields even without a matching named ordering index. It writes an 8-byte offset per result, uses bounded external runs, preserves missing-last semantics and logical identity tie-breaking, and invalidates on a dependency revision change. Related ordering remains unsupported in this disk path.
+
+The application minimum page granularity is five items (e.g. 5, 10, 25, 50, 100 for mobile/desktop); the library supports any nonnegative limit and offset, so no artificial alignment restriction is imposed. The final page can be shorter. Regression tests compare these sizes against RAM ordering and group catalogs, including deep/out-of-range pages.
+
+Release regression after adding scalar ordering and mobile-size group paging: 484/484 tests passed on SDK 10.0.400.
